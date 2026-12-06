@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A lookup in an Access 97 file takes two values of a Text column as one when Jet's index does** (#167): when
+  their keys in Access 97's General order are one, in the file's code page. `Cursor.FindRow` and an index cursor's
+  `FindRowByKey` and `FindRowsByKey` find `ABC` by `abc`, `a-b` by `a–b`, `strasse` by `straße` and, with code page
+  1251, `Москва` by `МОСКВА`, where they found only the same text. Measured with Jet 4.0 and ACE 12 through DAO's
+  Seek and an `=` on an indexed column, in code pages 1252 and 1251 (`tools/access97-text-equality.ps1`). A table
+  cursor finds the same rows, where Jet's `=` on a column with no index compares otherwise. A Memo column is
+  matched as the same text, as before.
+
 ## [2.0.0]
 
 The first release of this repository as a package of its own, `Jackcess.Net`. Everything below
