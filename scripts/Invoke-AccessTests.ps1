@@ -77,6 +77,10 @@
 #
 # -X86 runs the 32-bit build (dotnet build tests/JackcessDotNet.AccessTests -c Release -p:TestX86=true, in
 # bin\Release-x86), against the 32-bit Access engine, rather than the 64-bit one.
+#
+# -OnlyClasses runs only the pieces of the test classes named, and checks that every test of theirs ran. CI's job with
+# Microsoft 365's Access Runtime runs so the classes whose tests need Large Number or Date/Time Extended columns (#155).
+# A row of a timing table for a piece of another class is no stale row there, so none is warned of.
 param(
     [string] $TrxName = 'access-tests.trx',
     [ValidateRange(1, 64)] [int] $Shard = 1,
@@ -84,7 +88,8 @@ param(
     [ValidateRange(1, 8)] [int] $Parallel = 1,
     [ValidateRange(0, 64)] [int] $ProcessorsEach = 0,
     [switch] $RequireTimings,
-    [switch] $X86
+    [switch] $X86,
+    [string[]] $OnlyClasses
 )
 if ($Shard -gt $Shards) { throw "Shard $Shard of $Shards does not exist." }
 
@@ -363,6 +368,12 @@ foreach ($class in $classes) {
 }
 $covered = ($units | ForEach-Object { $_.Tests.Count } | Measure-Object -Sum).Sum
 if ($covered -ne $listed.Count) { throw "The pieces take $covered of the $($listed.Count) tests listed." }
+if ($OnlyClasses) {
+    $unknown = @($OnlyClasses | Where-Object { $classes -notcontains $_ })
+    if ($unknown.Count) { Write-Host "::error::-OnlyClasses names classes the tests do not have: $($unknown -join ', ')"; exit 1 }
+    $units = @($units | Where-Object { $OnlyClasses -contains $_.Name.Split('.')[0] })
+    Write-Host "Only the classes $($OnlyClasses -join ', '): $(($units | ForEach-Object { $_.Tests.Count } | Measure-Object -Sum).Sum) tests in $($units.Count) pieces."
+}
 
 # A 32-bit run is balanced by its own numbers, of the samples, which CI runs there whatever the event.
 $seconds = if ($X86) { $table.x86 } else { $table[$mode] }
@@ -378,7 +389,7 @@ foreach ($unit in $units) {
 }
 # Every row of any table that is no piece of this run - a class or piece renamed or gone - and the tables it is in.
 $stale = [ordered]@{}
-foreach ($t in 'samples', 'full', 'x86') {
+foreach ($t in @('samples', 'full', 'x86' | Where-Object { -not $OnlyClasses })) {
     foreach ($name in @($table[$t].Keys | Sort-Object)) {
         if ($units | Where-Object Name -eq $name) { continue }
         if (-not $stale.Contains($name)) { $stale[$name] = [System.Collections.Generic.List[string]]::new() }
