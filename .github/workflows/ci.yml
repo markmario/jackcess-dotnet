@@ -583,8 +583,10 @@ jobs:
   # JACKCESS_NEW_TYPES_REQUIRED makes an ACE without them a failure here
   # rather than a skip. The Runtime is a Click-to-Run install, which cannot sit
   # beside the redistributable's, so it has a runner of its own. Its build is
-  # pinned, so that a referee does not change under a run: 16.0.20625.20044,
-  # the Current Channel's on 2026-12-06. A later build is taken by changing it
+  # pinned, so that a referee does not change under a run: 16.0.20625.20174,
+  # the Current Channel's on 2026-12-06, whose ACEOLEDB.DLL is 16.0.20625.20044
+  # (run 47594026745; the Deployment Tool ends with 400 given the DLL's number
+  # for the build's). A later build is taken by changing it
   # here, in a pull request of its own; 16.0.20729.20014 kills a test process
   # as it exits (#172).
   access-runtime:
@@ -635,7 +637,7 @@ jobs:
             $config = Join-Path $odt 'config.xml'
             Set-Content -LiteralPath $config -Value @"
           <Configuration>
-            <Add OfficeClientEdition="64" Channel="Current" Version="16.0.20625.20044">
+            <Add OfficeClientEdition="64" Channel="Current" Version="16.0.20625.20174">
               <Product ID="AccessRuntimeRetail">
                 <Language ID="en-us" />
               </Product>
@@ -701,6 +703,7 @@ jobs:
           }
           $clsid = (Get-ItemProperty 'Registry::HKEY_CLASSES_ROOT\Microsoft.ACE.OLEDB.12.0\CLSID').'(default)'
           $dll = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\CLSID\$clsid\InprocServer32").'(default)'
+          "Microsoft 365 Access Runtime: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration').VersionToReport)"
           "Microsoft.ACE.OLEDB.12.0: $dll, $((Get-Item -LiteralPath $dll).VersionInfo.FileVersion)"
           $probe = Join-Path $env:RUNNER_TEMP 'probe.accdb'
           $dbe = New-Object -ComObject DAO.DBEngine.120
