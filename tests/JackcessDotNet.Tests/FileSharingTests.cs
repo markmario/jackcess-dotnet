@@ -69,25 +69,44 @@ public sealed class FileSharingTests : IDisposable
         return refused;
     }
 
-    // EWOULDBLOCK on Linux: the HResult of the IOException .NET gives where the advisory lock it takes for a handle's
-    // sharing is held by another handle (measured with .NET 10, #122).
+    // EWOULDBLOCK, on Linux and on macOS: the HResult of the IOException .NET gives where the advisory lock it takes for
+    // a handle's sharing is held by another handle (measured with .NET 10 on Linux, #122, and on macOS, #133).
     private const int LinuxLockHeld = 11;
+    private const int MacOSLockHeld = 35;
+
+    // Where .NET keeps to a handle's sharing by advisory locks alone, and what is measured of them holds: Linux and macOS.
+    private static bool SharingIsAdvisoryLocks
+        => RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
     /// <summary>
     /// The operating system refusing a program's open of the file, as Windows refuses ACE's and DAO's: a sharing
-    /// violation on Windows, and on Linux the advisory lock .NET takes held by another handle.
+    /// violation on Windows, and on Linux and macOS the advisory lock .NET takes held by another handle.
     /// </summary>
     private static void AssertRefusedByTheSystem(Action open)
     {
         var refused = Assert.ThrowsAny<IOException>(open);
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) Assert.Equal(SharingViolation, refused.HResult);
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) Assert.Equal(LinuxLockHeld, refused.HResult);
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) Assert.Equal(MacOSLockHeld, refused.HResult);
+        Assert.True(DatabaseInUseException.IsSharingViolation(refused));
+    }
+
+    // What is taken for a file in use is the refusal of the system the library runs on: EWOULDBLOCK is Linux's 11 and
+    // macOS's 35, and either is a plain IOException's HResult elsewhere. On macOS a file in use was refused with a plain
+    // IOException, its HResult 35, before it was recognised (#133).
+    [Fact]
+    public void Each_system_s_refusal_of_a_file_in_use_is_recognised_on_that_system_only()
+    {
+        Assert.True(DatabaseInUseException.IsSharingViolation(new IOException("in use", SharingViolation)));
+        Assert.Equal(RuntimeInformation.IsOSPlatform(OSPlatform.Linux), DatabaseInUseException.IsSharingViolation(new IOException("in use", LinuxLockHeld)));
+        Assert.Equal(RuntimeInformation.IsOSPlatform(OSPlatform.OSX), DatabaseInUseException.IsSharingViolation(new IOException("in use", MacOSLockHeld)));
+        Assert.False(DatabaseInUseException.IsSharingViolation(new IOException("not found", unchecked((int)0x80070002))));
     }
 
     // Whether the operating system keeps to a handle's sharing for reading only, so that such a handle keeps writers
-    // out: Windows does. On Linux .NET takes a shared advisory lock for every handle that shares the file at all, so a
-    // handle that shares it for reading only lets a writer in, and only one that shares nothing keeps anyone out; the
-    // On_Linux_ test pins that. Where it does not, a test asserts only what holds there.
+    // out: Windows does. On Linux and macOS .NET takes a shared advisory lock for every handle that shares the file at
+    // all, so a handle that shares it for reading only lets a writer in, and only one that shares nothing keeps anyone
+    // out; the On_Linux_and_macOS_ test pins that. Where it does not, a test asserts only what holds there.
     private static bool SharingIsKeptTo => PageFile.OSEnforcesSharing;
 
     // ── A database opened to be written ──────────────────────────────────────
@@ -95,8 +114,8 @@ public sealed class FileSharingTests : IDisposable
     // While a database has the file open to be written, Access cannot open it to write - shared or exclusively - and
     // a second Database is refused; Access with it open read-only, and a Database opened only to be read, can open it.
     // The file was shared for writing, so Access's opens to write were let in and wrote over the pages the database
-    // kept track of (two writers lost rows and broke a primary key in the review of #59). On Linux the shared open and
-    // the second Database are let in, and only the rest is asserted.
+    // kept track of (two writers lost rows and broke a primary key in the review of #59). On Linux and macOS the shared
+    // open and the second Database are let in, and only the rest is asserted.
     [Theory]
     [MemberData(nameof(Formats))]
     public void A_database_opened_to_be_written_keeps_every_other_writer_out_and_lets_readers_in(FileFormat format)
@@ -130,16 +149,17 @@ public sealed class FileSharingTests : IDisposable
             Assert.Equal(11, db.GetTable("T").RowCount);
     }
 
-    // On Linux .NET keeps to a handle's sharing by an advisory lock, shared for every handle that shares the file at
-    // all: a database opened to be written lets a second writer in - Access's shared open, and a second Database, which
-    // writes - and keeps out only a handle that shares nothing, and Create. Keep to one writer there: the first keeps
-    // the pages it has read, and does not know of the second's. Measured with .NET 10 on Linux (#122).
+    // On Linux and macOS .NET keeps to a handle's sharing by an advisory lock, shared for every handle that shares the
+    // file at all: a database opened to be written lets a second writer in - Access's shared open, and a second
+    // Database, which writes - and keeps out only a handle that shares nothing, and Create. Keep to one writer there:
+    // the first keeps the pages it has read, and does not know of the second's. Measured with .NET 10 on Linux (#122)
+    // and on macOS (#133).
     [Theory]
     [MemberData(nameof(Formats))]
-    public void On_Linux_a_second_writer_is_let_in_and_only_a_handle_sharing_nothing_is_kept_out(FileFormat format)
+    public void On_Linux_and_macOS_a_second_writer_is_let_in_and_only_a_handle_sharing_nothing_is_kept_out(FileFormat format)
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-            Assert.Skip("What a database opened to be written lets in off Windows was measured on Linux; Windows keeps every other writer out.");
+        if (!SharingIsAdvisoryLocks)
+            Assert.Skip("What a database opened to be written lets in off Windows was measured on Linux and macOS; Windows keeps every other writer out.");
         string path = NewDatabase(format);
 
         using var db = Database.Open(path);
@@ -185,7 +205,8 @@ public sealed class FileSharingTests : IDisposable
         string path = NewDatabase(format);
         byte[] before = File.ReadAllBytes(path);
 
-        // On Linux Access's shared open does not keep a writer out (the On_Linux_ test); its exclusive one does.
+        // On Linux and macOS Access's shared open does not keep a writer out (the On_Linux_and_macOS_ test); its
+        // exclusive one does.
         var holders = SharingIsKeptTo
             ? new Func<string, FileStream>[] { AsAccessShares, AsAccessHasItExclusively }
             : new Func<string, FileStream>[] { AsAccessHasItExclusively };

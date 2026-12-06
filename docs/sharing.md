@@ -49,24 +49,28 @@ And the other way about, with Access - or another `Database` - there first:
   file is changed.
 - The sharing is Windows', where Access runs, on a local disk and on a network share alike. Elsewhere .NET keeps to a
   file's sharing only by advisory locks - and on iOS and tvOS by none - which bind only programs that take them. On
-  Linux .NET takes a shared lock for every handle that shares the file at all, and a lock of its own only for one that
-  shares nothing, so what the tables above say of writers kept out does not hold there. Measured with .NET 10 on
-  Linux by `FileSharingTests` and `KeepWritersOutTests`, in CI's Linux job (`ubuntu-latest`) and in WSL2 Ubuntu on
-  ext4:
+  Linux and macOS .NET takes a shared lock for every handle that shares the file at all, and a lock of its own only
+  for one that shares nothing, so what the tables above say of writers kept out does not hold there. Measured with
+  .NET 10 by `FileSharingTests` and `KeepWritersOutTests`: on Linux in CI's Linux job (`ubuntu-latest`) and in WSL2
+  Ubuntu on ext4, and on macOS 26 on arm64 in CI's macOS job (`macos-latest`):
   - A `Database` opened to be written lets a second writer in: a second `Database` opened to be written opens the
     file and writes to it, and so does a handle opened as Access opens a database shared. Keep to one writer there.
   - A `Database` opened `ReadOnly` with `KeepWritersOut` lets writers in too, and a row a `Database` opened to be
     written inserts beside it is read by it; so there it reads as one opened `ReadOnly` alone does, its pages again
     at every move.
   - A handle that shares nothing - Access's exclusive open, `Database.Create` - is kept out while any of these has
-    the file open, and keeps every one of them out while it has the file: those refusals hold on Linux, and the
-    library's are `DatabaseInUseException` there too.
+    the file open, and keeps every one of them out while it has the file: those refusals hold on Linux and macOS, and
+    the library's are `DatabaseInUseException` there too. .NET refuses such an open with an `IOException` whose
+    HResult is the system's `EWOULDBLOCK` - 11 on Linux, 35 on macOS - and the library takes that, on that system, for
+    a file in use ([#133]). What each open of one handle beside another gives on macOS was measured with .NET 11 on
+    `macos-latest`, in run [47589629967](https://github.com/markmario/jackcess-dotnet/actions/runs/47589629967), and
+    is the same as on Linux.
   - Every one of those refusals is .NET's own advisory lock. With `DOTNET_SYSTEM_IO_DISABLEFILELOCKING=1`, which turns
     .NET's locking off, none held (measured in WSL): a handle that shares nothing was not refused beside a
     `Database`, and `Database.Create` was not refused beside a file in use. That a program that takes no such lock -
     one not on .NET, say - is kept out by nothing either follows from the same, and was not measured.
 
-  Other systems than Windows and Linux were not measured.
+  Other systems than Windows, Linux and macOS were not measured.
 - A database opened `ReadOnly` is held by a handle that cannot write, and every change - a row inserted, updated or
   deleted, a table or column made, dropped or renamed, a property saved, an import - is refused with
   `NotSupportedException` before anything happens (`Database.IsReadOnly`). A file marked read-only opens this way.
@@ -192,3 +196,4 @@ this library leaves to the caller.
 
 [#62]: https://github.com/markmario/jackcess-dotnet/issues/62
 [#84]: https://github.com/markmario/jackcess-dotnet/issues/84
+[#133]: https://github.com/markmario/jackcess-dotnet/issues/133
