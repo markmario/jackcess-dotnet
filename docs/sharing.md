@@ -63,8 +63,8 @@ And the other way about, with Access - or another `Database` - there first:
     the library's are `DatabaseInUseException` there too. .NET refuses such an open with an `IOException` whose
     HResult is the system's `EWOULDBLOCK` - 11 on Linux, 35 on macOS - and the library takes that, on that system, for
     a file in use ([#133]). What each open of one handle beside another gives on macOS was measured with .NET 11 on
-    `macos-latest`, in run [47589629967](https://github.com/markmario/jackcess-dotnet/actions/runs/47589629967), and
-    is the same as on Linux.
+    `macos-latest` by `tools/sharing-refusal-probe.cs`, in run
+    [47589629967](https://github.com/markmario/jackcess-dotnet/actions/runs/47589629967), and is the same as on Linux.
   - Every one of those refusals is .NET's own advisory lock. With `DOTNET_SYSTEM_IO_DISABLEFILELOCKING=1`, which turns
     .NET's locking off, none held (measured in WSL): a handle that shares nothing was not refused beside a
     `Database`, and `Database.Create` was not refused beside a file in use. That a program that takes no such lock -
