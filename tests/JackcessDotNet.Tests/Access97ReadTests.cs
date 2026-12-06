@@ -452,7 +452,10 @@ public sealed class Access97ReadTests
     // 3.6) in a process whose code page was 1251 or 932, and each .tsv beside them is what that DAO read of the file
     // with that code page and with 1252, every line led by the code page (tools/access97-code-page-fixture.ps1). Jet
     // keeps and reads the text in the process's code page, whatever the file's header says: the first two say General
-    // and code page 1252.
+    // and code page 1252. Assets/access97-cp874.mdb, access97-cp936.mdb, access97-cp949.mdb, access97-cp950.mdb,
+    // access97-cp1250.mdb, access97-cp1253.mdb to access97-cp1258.mdb and access97-cp932-password.mdb were made the same
+    // way by ACE 12 (32-bit DAO 12): Jet 4.0's DAO made and reopened no file in 936, 949 or 950 each time it was run
+    // ("Not a valid password"), and read the others as ACE 12 did, line for line.
 
     /// <summary>The lines DAO read of the fixture with <paramref name="codePage"/>, each without the code page that leads it.</summary>
     private static List<string[]> AsDaoRead(string fixture, int codePage)
@@ -468,10 +471,23 @@ public sealed class Access97ReadTests
         => Database.Open(Asset($"access97-{fixture}.mdb"),
                          new DatabaseOpenOptions { Access97CodePage = codePage == 1252 ? null : codePage, Password = password });
 
-    public static TheoryData<string, int> CodePageReadings() => new()
+    public static TheoryData<string, int> CodePageReadings()
     {
-        { "cp1251", 1251 }, { "cp1251", 1252 }, { "cp932", 932 }, { "cp932", 1252 }, { "cp1251-password", 1251 }, { "cp1251-password", 1252 },
-    };
+        var readings = new TheoryData<string, int>
+        {
+            { "cp1251-password", 1251 }, { "cp1251-password", 1252 }, { "cp932-password", 932 }, { "cp932-password", 1252 },
+        };
+        foreach (int codePage in OtherCodePages)
+        {
+            readings.Add($"cp{codePage}", codePage);
+            readings.Add($"cp{codePage}", 1252);
+        }
+        return readings;
+    }
+
+    // The code pages of a fixture with a table of nine values and a text index: every one of Windows' ANSI code pages
+    // but 1252.
+    private static readonly int[] OtherCodePages = { 874, 932, 936, 949, 950, 1250, 1251, 1253, 1254, 1255, 1256, 1257, 1258 };
 
     /// <summary>
     /// The names of the table, its columns and its indexes, and every row's text, are what DAO read with the code page
@@ -502,6 +518,12 @@ public sealed class Access97ReadTests
         foreach (var line in dao.Where(line => line[0] == "tabledef"))
         {
             bool found = db.TryGetTable(line[1], out var byName);
+            // DAO found Πόλεις by ΠΌΛΕΙς in 1253, whose Ό and ό are ¼ and Ü in 1252: not by the names' keys (#176).
+            if (fixture == "cp1253" && codePage == 1253 && line[1] == "ΠΌΛΕΙς")
+            {
+                Assert.False(found);
+                continue;
+            }
             Assert.True(found == (line[2] != "-"), $"'{line[1]}': DAO found {line[2]}, this library {(found ? byName!.Name : "nothing")}.");
             if (found) Assert.Equal(line[2], byName!.Name);
         }
@@ -520,6 +542,28 @@ public sealed class Access97ReadTests
     [InlineData("cp1251", 1252, 6)]
     [InlineData("cp932", 932, 11)]
     [InlineData("cp932", 1252, 4)]
+    [InlineData("cp874", 874, 10)]
+    [InlineData("cp874", 1252, 8)]
+    [InlineData("cp936", 936, 13)]
+    [InlineData("cp936", 1252, 6)]
+    [InlineData("cp949", 949, 13)]
+    [InlineData("cp949", 1252, 6)]
+    [InlineData("cp950", 950, 10)]
+    [InlineData("cp950", 1252, 6)]
+    [InlineData("cp1250", 1250, 21)]
+    [InlineData("cp1250", 1252, 15)]
+    [InlineData("cp1253", 1253, 16)]
+    [InlineData("cp1253", 1252, 6)]
+    [InlineData("cp1254", 1254, 19)]
+    [InlineData("cp1254", 1252, 12)]
+    [InlineData("cp1255", 1255, 9)]
+    [InlineData("cp1255", 1252, 6)]
+    [InlineData("cp1256", 1256, 10)]
+    [InlineData("cp1256", 1252, 8)]
+    [InlineData("cp1257", 1257, 21)]
+    [InlineData("cp1257", 1252, 15)]
+    [InlineData("cp1258", 1258, 6)]
+    [InlineData("cp1258", 1252, 6)]
     public void Text_of_an_Access_97_file_is_found_through_its_index_as_DAO_found_it_with_the_code_page_it_is_opened_in(string fixture, int codePage, int looked)
     {
         var dao = AsDaoRead(fixture, codePage);
@@ -535,8 +579,11 @@ public sealed class Access97ReadTests
         foreach (var (key, pointer) in writer.EntriesWithPrefix(index.RootPageNumber, Array.Empty<byte>()))
         {
             object?[] values = { Value(RowAt(table, pointer), index.Columns[0]) };
-            Assert.Equal(Convert.ToHexString(key), Convert.ToHexString(IndexKeys.Encode(index.Columns, values)));
             entries++;
+            // A value whose key is not made: in 936, 949 and 950, one with ?, which those code pages also read two bytes
+            // they have no character for as. DAO wrote "naïve" as "na?ve" there.
+            if (!IndexKeys.CanEncode(index.Columns[0].Column, values[0])) continue;
+            Assert.Equal(Convert.ToHexString(key), Convert.ToHexString(IndexKeys.Encode(index.Columns, values)));
         }
         Assert.Equal(9, entries);
 
@@ -565,19 +612,34 @@ public sealed class Access97ReadTests
     /// with 1252 the password "Ïàðîëü1", which has its bytes there, does.
     /// </summary>
     [Theory]
-    [InlineData(1251)]
-    [InlineData(1252)]
-    public void A_database_password_of_an_Access_97_file_opens_it_as_DAO_opened_it_with_the_code_page_it_is_opened_in(int codePage)
+    [InlineData("cp1251-password", 1251, 4)]
+    [InlineData("cp1251-password", 1252, 4)]
+    [InlineData("cp932-password", 932, 6)]
+    [InlineData("cp932-password", 1252, 6)]
+    public void A_database_password_of_an_Access_97_file_opens_it_as_DAO_opened_it_with_the_code_page_it_is_opened_in(string fixture, int codePage, int tries)
     {
-        var tried = AsDaoRead("cp1251-password", codePage).Where(line => line[0] == "password").ToList();
-        Assert.Equal(4, tried.Count);
+        var tried = AsDaoRead(fixture, codePage).Where(line => line[0] == "password").ToList();
+        Assert.Equal(tries, tried.Count);
         foreach (var line in tried)
         {
             if (line[2] == "opens")
-                OpenInCodePage("cp1251-password", codePage, line[1]).Dispose();
+                OpenInCodePage(fixture, codePage, line[1]).Dispose();
             else
-                Assert.Throws<System.Security.Authentication.InvalidCredentialException>(() => OpenInCodePage("cp1251-password", codePage, line[1]));
+                Assert.Throws<System.Security.Authentication.InvalidCredentialException>(() => OpenInCodePage(fixture, codePage, line[1]));
         }
+    }
+
+    /// <summary>
+    /// A password of 20 bytes in a code page of two bytes a character fills the header's 20, with no zero after them:
+    /// set as パスワードパスワード with code page 932, it opens the file with that password and no other - not with its
+    /// first nine characters, nor with a character more, as DAO's did not - and it reads back whole.
+    /// </summary>
+    [Fact]
+    public void A_double_byte_password_that_fills_an_Access_97_header_is_read_whole()
+    {
+        using var db = OpenInCodePage("cp932-password", 932, "パスワードパスワード");
+        byte[] header = File.ReadAllBytes(Asset("access97-cp932-password.mdb")).Take(db.File.Format.PageSize).ToArray();
+        Assert.Equal("パスワードパスワード", HeaderMask.DatabasePassword(header, db.File.Format));
     }
 
     [Fact]

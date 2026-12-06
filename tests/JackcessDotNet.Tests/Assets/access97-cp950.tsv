@@ -1,0 +1,61 @@
+# What DAO.DBEngine.120 (32-bit) reads of access97-cp950.mdb, made with code page 950 by tools/access97-code-page-fixture.ps1, with each code page it was read with first on each line. \N is a null.
+950	table	城市
+950	column	城市	Id
+950	column	城市	名稱
+950	index	城市	依名稱	名稱
+950	index	城市	PrimaryKey	Id
+950	tabledef	城市	城市
+950	row	1	臺北
+950	row	2	高雄
+950	row	3	繁體
+950	row	4	漢字
+950	row	5	??????
+950	row	6	ＡＢＣ
+950	row	7	naive
+950	row	8	€100
+950	row	9	Abc
+950	seek	臺北	1
+950	seek	高雄	2
+950	seek	繁體	3
+950	seek	漢字	4
+950	seek	Москва	5
+950	seek	МОСКВА	5
+950	seek	москва	5
+950	seek	ＡＢＣ	6
+950	seek	ａｂｃ	-
+950	seek	naïve	7
+950	seek	NAÏVE	7
+950	seek	€100	8
+950	seek	Abc	9
+950	seek	ABC	9
+950	seek	abc	9
+1252	table	«°¥«
+1252	column	«°¥«	Id
+1252	column	«°¥«	¦WºÙ
+1252	index	«°¥«	¨Ì¦WºÙ	¦WºÙ
+1252	index	«°¥«	PrimaryKey	Id
+1252	tabledef	城市	-
+1252	row	1	»O¥_
+1252	row	2	°ª¶¯
+1252	row	3	ÁcÅé
+1252	row	4	º~¦r
+1252	row	5	??????
+1252	row	6	¢Ï¢Ð¢Ñ
+1252	row	7	naive
+1252	row	8	£á100
+1252	row	9	Abc
+1252	seek	臺北	-
+1252	seek	高雄	-
+1252	seek	繁體	-
+1252	seek	漢字	-
+1252	seek	Москва	5
+1252	seek	МОСКВА	5
+1252	seek	москва	5
+1252	seek	ＡＢＣ	9
+1252	seek	ａｂｃ	9
+1252	seek	naïve	-
+1252	seek	NAÏVE	-
+1252	seek	€100	-
+1252	seek	Abc	9
+1252	seek	ABC	9
+1252	seek	abc	9

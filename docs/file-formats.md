@@ -130,7 +130,8 @@ using var db = Database.Open("Orders97.mdb", new DatabaseOpenOptions { Access97C
   ÷, ß and ÿ in 1252, nor Ё ё, Є є, Ї ї, І і, Ў ў, Ґ ґ, Ѓ ѓ, Ј ј, Ѕ ѕ and Џ џ, whose bytes are not a pair there. DAO's
   Seek found Москва by МОСКВА and москва, and did not find Ёлки by ёлки or Київ by КИЇВ. In 932, whose letters past
   ASCII are two bytes, the two cases of a Cyrillic or a full-width Latin letter are not one: DAO did not find Москва
-  by МОСКВА. A table is found by its name by the same keys.
+  by МОСКВА. A table is found by its name by the same keys, which is not always what DAO goes by: with 1253 it found
+  Πόλεις by ΠΌΛΕΙς, whose Ό and ό are ¼ and Ü in 1252, and this library does not ([#176]).
 - A value is not looked for through an index - the table is read for it instead - when it has a character the code
   page lacks, as in 1252, or one the code page has in more than one form of bytes: 932 reads ≒ from both 87 90 and
   81 E0, and Jet keys the bytes a value was stored with, which its character does not tell. Such characters are
@@ -158,16 +159,30 @@ Windows 11 takes a code page for a process from its manifest - and, beside each,
 page and with 1252: names, rows, the tables it found by name, a Seek through the text index for every value and its
 other cases, and which passwords opened it (`tools/access97-code-page-fixture.ps1`; ACE 12's 32-bit DAO wrote and
 read the same). The library reads each as DAO read it with the code page it is opened in, and every key of the
-text indexes is the key it makes of the row's value. Code page 1253 was measured the same way by hand.
+text indexes is the key it makes of the row's value. Every other one of Windows' ANSI code pages - 874, 936, 949,
+950, 1250 and 1253 to 1258 - has a file of its own beside them, `access97-cp874.mdb` to `access97-cp1258.mdb`,
+written and read the same way by ACE 12's 32-bit DAO, with Thai, Chinese, Korean, Polish and Czech, Greek, Turkish,
+Hebrew, Arabic and Persian, Baltic and Vietnamese text, and the same text of other scripts: Jet 4.0's DAO 3.6 made
+and opened no file in 936, 949 or 950 every time it was run ("Not a valid password"), and read the others as ACE 12
+did, line for line. Each reads here as DAO read it, its names and its rows, and every value is found through the
+index as DAO's Seek found it, but for the one name of [#176]. In 1258 DAO wrote ? for a Vietnamese letter that 1258
+has only as a letter and a combining mark (Nội became N?i), as Windows converts text to it, and could not find its
+table by the name it was given. Its Seek found Hà N?i by Hà Nội, converting the letter to ? again; this library does
+not look for a value with such a letter, as for any character the code page lacks.
+
+A password is at most 20 bytes in the code page: DAO's `NewPassword` refused one of 40 bytes in 932, and one of 21,
+whose 20th byte begins a character ("Not a valid password"). One of exactly 20 bytes, パスワードパスワード, fills
+the header with no zero after it, and opens the file with that password and no other, here as in DAO
+(`access97-cp932-password.mdb`).
 
 Not measured: a file Access 97 itself wrote on a machine of another code page - none is in the corpus, and no
-Access here makes one - and code pages other than 1251, 1253 and 932, which are read by the same rule. A password
-with a character the code page lacks is converted with .NET's best fit for that code page, which was compared with
-Windows' only for 1252 ([Protected files](protected-files.md#passwords-and-what-is-refused)). A password in a code
-page of two bytes a character whose bytes are more than the 20 the header holds was not measured either. The
+Access here makes one; what is measured is Jet 4.0's and ACE 12's DAO, which make and read Access 97 files. A
+password with a character the code page lacks is converted with .NET's best fit for that code page, which was
+compared with Windows' only for 1252 ([Protected files](protected-files.md#passwords-and-what-is-refused)). The
 characters a code page has in more than one form are those .NET reads it with, which on .NET Framework are
 Windows' tables and elsewhere .NET's own; the tests check three of 932's on both.
 
 [Back to contents](README.md)
 
 [#85]: https://github.com/markmario/jackcess-dotnet/issues/85
+[#176]: https://github.com/markmario/jackcess-dotnet/issues/176

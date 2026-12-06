@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Access 97 text in every one of Windows' ANSI code pages is measured** (part of #154): 874, 936, 949, 950, 1250
+  and 1253 to 1258, besides 1251 and 932, each with a file ACE 12's DAO wrote in that code page, which reads here
+  as DAO read it and whose text index is searched as DAO's Seek searched it (`tools/access97-code-page-fixture.ps1`).
+  What a caller reads is unchanged. A password of 20 bytes in a double-byte code page, which fills the header, opens
+  such a file as DAO opened it; DAO sets none longer. DAO found a table by a name in 1253 that this library does not
+  (#176).
+
 ## [2.0.0]
 
 The first release of this repository as a package of its own, `Jackcess.Net`. Everything below
