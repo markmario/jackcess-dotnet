@@ -92,8 +92,8 @@ public sealed class FileSharingTests : IDisposable
     }
 
     // What is taken for a file in use is the refusal of the system the library runs on: EWOULDBLOCK is Linux's 11 and
-    // macOS's 35, and either is a plain IOException's HResult elsewhere. On macOS a file in use was refused with a plain
-    // IOException, its HResult 35, before it was recognised (#133).
+    // macOS's 35, and either is a plain IOException's HResult elsewhere. On macOS .NET refuses a file in use with an
+    // IOException whose HResult is 35, and this pins that it is taken there for a file in use (#133).
     [Fact]
     public void Each_system_s_refusal_of_a_file_in_use_is_recognised_on_that_system_only()
     {
