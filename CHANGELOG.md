@@ -15,6 +15,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   such a file as DAO opened it; DAO sets none longer. DAO found a table by a name in 1253 that this library does not
   (#176).
 
+### Fixed
+
+- **On macOS, a file in use is refused with `DatabaseInUseException`** (#133), as on Windows and Linux. There .NET
+  refuses an open by the advisory lock it takes for a handle's sharing, as on Linux, with an `IOException` whose
+  HResult is macOS's `EWOULDBLOCK`, 35, and not Linux's 11: `Database.Create` beside any open handle, and any open
+  beside Access holding the file exclusively or beside a database just created, threw that `IOException` as it
+  was. What macOS keeps out and what it lets in is what Linux does, measured on `macos-latest`, where CI runs the
+  tests of how a file is shared: [Sharing a file with Access](docs/sharing.md#what-each-open-does).
+
 ## [2.0.0]
 
 The first release of this repository as a package of its own, `Jackcess.Net`. Everything below
