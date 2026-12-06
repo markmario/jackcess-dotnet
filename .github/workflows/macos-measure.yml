@@ -1,0 +1,36 @@
+# Temporary (#133): measures on macOS what .NET gives a FileStream refused by another handle, and how the tests
+# whose behaviour differs by operating system fare there. Not part of the pull request.
+name: macos-measure
+
+on:
+  push:
+    branches: [fix/macos-database-in-use]
+  workflow_dispatch:
+
+jobs:
+  measure:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Probe
+        run: dotnet run --file .github/macos-probe/probe.cs
+
+      - name: Build
+        run: dotnet build tests/JackcessDotNet.Tests --configuration Release --framework net10.0
+
+      - name: The sharing tests
+        continue-on-error: true
+        run: >
+          dotnet test --project tests/JackcessDotNet.Tests --configuration Release --no-build --framework net10.0
+          --filter-class "*FileSharingTests" --filter-class "*KeepWritersOutTests"
+
+      - name: Every test
+        continue-on-error: true
+        run: dotnet test --project tests/JackcessDotNet.Tests --configuration Release --no-build --framework net10.0
