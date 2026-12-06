@@ -750,19 +750,166 @@ public sealed class Access97ReadTests
     }
 
     /// <summary>
-    /// A caller's lookup finds a row of an Access 97 file by text that is the same as its value, letter case and all,
-    /// in whatever code page: the index's keys take МОСКВА as Москва with code page 1251, and DAO's Seek finds the one
-    /// by the other, but this library's equality in Access 97's order is the same text.
+    /// A caller's lookup finds a row of an Access 97 file by text as DAO's Seek found it, through an index cursor and a
+    /// table cursor alike: МОСКВА finds Москва with code page 1251, whose two cases of a letter mostly have the bytes of
+    /// the two cases of a letter of code page 1252, and ЁЛКИ finds Ёлки but ёлки does not, whose Ё and ё have the bytes
+    /// of ¨ and ¸. With 932, whose two bytes a letter do not, МОСКВА does not find Москва. A value with a character the
+    /// code page has not is not looked for, where DAO looked for what Windows' best fit made of it.
     /// </summary>
-    [Fact]
-    public void A_lookup_in_an_Access_97_file_finds_the_same_text_only()
+    [Theory]
+    [InlineData("cp1251", 1251, 16)]
+    [InlineData("cp1251", 1252, 6)]
+    [InlineData("cp932", 932, 11)]
+    [InlineData("cp932", 1252, 4)]
+    public void A_lookup_in_an_Access_97_file_finds_the_row_DAOs_Seek_found(string fixture, int codePage, int looked)
     {
-        using var db = OpenInCodePage("cp1251", 1251);
+        using var db = OpenInCodePage(fixture, codePage);
         var table = db.GetTable(db.GetTableNames().Single());
         var index = table.Indexes.Single(ix => ix.Columns.Count == 1 && ix.Columns[0].Column.DataType == DataType.Text);
-        string column = index.Columns[0].Column.Name;
-        Assert.NotNull(table.CreateIndexCursor(index.Name).FindRow(column, "Москва"));
-        Assert.Null(table.CreateIndexCursor(index.Name).FindRow(column, "МОСКВА"));
-        Assert.Null(table.CreateCursor().FindRow(column, "москва"));
+        var column = index.Columns[0].Column;
+        var codes = TextIndexCodes.For(column.SortOrder)!;
+        int lookups = 0;
+        foreach (var line in AsDaoRead(fixture, codePage).Where(line => line[0] == "seek"))
+        {
+            if (!codes.CanEncode(line[1])) continue;
+            string expected = line[2];
+            Assert.Equal(expected, IdOf(table.CreateIndexCursor(index.Name).FindRowByKey(line[1])));
+            Assert.Equal(expected, IdOf(table.CreateCursor().FindRow(column.Name, line[1])));
+            lookups++;
+        }
+        Assert.Equal(looked, lookups);
+
+        static string IdOf(Row? row) => row is null ? "-" : Convert.ToInt32(row["Id"]).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Two values of an Access 97 Text column are one when their keys in Access 97's General order are one, as Jet's
+    /// index takes them (#167). Assets/access97-cp1252-equality.mdb and access97-cp1251-equality.mdb were made by Jet 4.0
+    /// with those code pages, and each .tsv beside them is which rows DAO's Seek, and an <c>=</c> on the indexed column,
+    /// found for a value, with Jet 4.0 and ACE 12 (tools/access97-text-equality.ps1): letters of either case, ß and ss,
+    /// Æ and AE, ² and 2, a hyphen and a dash, ' and ’, a tab and a space, CR and LF, and trailing spaces, one; é and e,
+    /// and with 1251 ч and Ч, two. Every one of them an index cursor finds, and a table cursor too, on the indexed column
+    /// and on the same values in a column without an index: where Jet's <c>=</c> answers otherwise without an index,
+    /// this library gives the index's answer.
+    /// </summary>
+    [Theory]
+    [InlineData("cp1252", 1252, 116)]
+    [InlineData("cp1251", 1251, 34)]
+    public void A_lookup_in_an_Access_97_file_finds_the_rows_Jets_index_finds(string fixture, int codePage, int looked)
+    {
+        var lines = File.ReadAllLines(Asset($"access97-{fixture}-equality.tsv"), System.Text.Encoding.UTF8)
+            .Where(line => line.Length > 0 && line[0] != '#')
+            .Select(line => line.Split('\t'))
+            .ToList();
+        using var db = Database.Open(Asset($"access97-{fixture}-equality.mdb"),
+                                     new DatabaseOpenOptions { Access97CodePage = codePage == 1252 ? null : codePage });
+        var table = db.GetTable("T");
+        Assert.Equal(lines.Where(line => line[0] == "DAO.DBEngine.36" && line[1] == "row").Select(line => line[2] + "=" + Unescape(line[3])),
+                     table.Rows.Select(row => Convert.ToInt32(row["Id"]) + "=" + (string)row["Keyed"]!));
+
+        int lookups = 0;
+        foreach (var line in lines.Where(line => line[1] == "indexed"))
+        {
+            string asked = Unescape(line[2]);
+            string expected = line[3];
+            string sought = lines.Single(seek => seek[0] == line[0] && seek[1] == "seek" && seek[2] == line[2])[3];
+            Assert.Equal(sought, expected == "-" ? "-" : expected.Split(',')[0]);
+
+            Assert.True(expected == Ids(table.CreateIndexCursor("ByKeyed").FindRowsByKey(asked)), $"'{line[2]}' through the index: {line[0]} found {expected}.");
+            foreach (string column in new[] { "Keyed", "Plain" })
+            {
+                var cursor = table.CreateCursor();
+                Assert.True(expected == Ids(All(cursor, column, asked)), $"'{line[2]}' in {column} by a table cursor: {line[0]} found {expected} through the index.");
+            }
+            lookups++;
+        }
+        Assert.Equal(looked, lookups);
+
+        static string Ids(IEnumerable<Row> rows)
+        {
+            var ids = rows.Select(row => Convert.ToInt32(row["Id"])).OrderBy(id => id).ToList();
+            return ids.Count == 0 ? "-" : string.Join(",", ids);
+        }
+
+        static IEnumerable<Row> All(Cursor cursor, string column, string value)
+        {
+            for (var row = cursor.FindRow(column, value); row is not null; row = cursor.FindNextRow(column, value))
+                yield return row;
+        }
+    }
+
+    /// <summary>
+    /// A value longer than an Access 97 Text column holds is no value of it, and finds nothing through an index cursor
+    /// or a table cursor, though the key of its first 255 characters is a row's: Jet's Seek refused such a value ("A
+    /// value being searched or sorted on is too long", tools/access97-text-equality.ps1). Row 16 of the fixture is 255
+    /// characters, as many as its columns hold.
+    /// </summary>
+    [Fact]
+    public void A_value_longer_than_an_Access_97_Text_column_holds_finds_nothing()
+    {
+        using var db = Database.Open(Asset("access97-cp1252-equality.mdb"));
+        var table = db.GetTable("T");
+        string stored = new string('A', 254) + "x";
+        Assert.Equal(16, Convert.ToInt32(Assert.Single(table.CreateIndexCursor("ByKeyed").FindRowsByKey(stored))["Id"]));
+
+        foreach (string asked in new[] { stored + "zzz", stored + "x", stored.ToLowerInvariant() + "Y" })
+        {
+            Assert.Empty(table.CreateIndexCursor("ByKeyed").FindRowsByKey(asked));
+            Assert.Null(table.CreateCursor().FindRow("Keyed", asked));
+            Assert.Null(table.CreateCursor().FindRow("Plain", asked));
+        }
+    }
+
+    /// <summary>
+    /// A Memo column of an Access 97 file is matched as the same text, letter case and all, where a Text column is
+    /// matched by its key: the equality of a Memo was not measured. The first value of a Memo column of the corpus's
+    /// Access 97 files whose upper case is another text of the same key is found by itself and not by its upper case.
+    /// </summary>
+    [Fact]
+    public void A_Memo_column_of_an_Access_97_file_is_matched_as_the_same_text()
+    {
+        foreach (string path in TestCorpus.Files("*.mdb", "V1997"))
+        {
+            using var db = Database.Open(path);
+            foreach (string name in db.GetTableNames())
+            {
+                var table = db.GetTable(name);
+                foreach (var memo in table.Columns.Where(c => c.DataType == DataType.Memo))
+                {
+                    if (TextIndexCodes.For(memo.SortOrder) is not { IsAccess97: true } codes) continue;
+                    var values = table.Rows.Select(row => row.TryGetValue(memo.Name, out var v) ? v as string : null)
+                                           .OfType<string>().ToList();
+                    foreach (string value in values)
+                    {
+                        string upper = value.ToUpperInvariant();
+                        if (upper == value || values.Contains(upper) || !codes.CanEncode(value) || !codes.CanEncode(upper)
+                            || !codes.Encode(value, ascending: true).AsSpan().SequenceEqual(codes.Encode(upper, ascending: true)))
+                            continue;
+                        Assert.NotNull(table.CreateCursor().FindRow(memo.Name, value));
+                        Assert.Null(table.CreateCursor().FindRow(memo.Name, upper));
+                        return;
+                    }
+                }
+            }
+        }
+        Assert.Fail("No Memo column of the corpus's Access 97 files has a value whose upper case is another text of its key.");
+    }
+
+    // A value as tools/access97-text-equality.ps1 writes it: \r, \n, \t and \uXXXX for the characters outside ASCII.
+    private static string Unescape(string written)
+    {
+        var text = new System.Text.StringBuilder(written.Length);
+        for (int i = 0; i < written.Length; i++)
+        {
+            if (written[i] != '\\') { text.Append(written[i]); continue; }
+            char kind = written[++i];
+            if (kind == 'u')
+            {
+                text.Append((char)Convert.ToInt32(written.Substring(i + 1, 4), 16));
+                i += 4;
+            }
+            else text.Append(kind switch { 'r' => '\r', 'n' => '\n', 't' => '\t', _ => throw new FormatException(written) });
+        }
+        return text.ToString();
     }
 }

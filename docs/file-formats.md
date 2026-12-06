@@ -138,9 +138,9 @@ using var db = Database.Open("Orders97.mdb", new DatabaseOpenOptions { Access97C
   found from the code page itself, as .NET reads it: on .NET 10, 396 in 932, with ・, which 932 reads any two bytes
   it has no character for as; ? in 936 and 949 for the same reason, and ten more in 950; none in the code pages of
   one byte a character.
-- A caller's lookup - `FindRow`, an index cursor's `FindRowsByKey` - finds a row whose text is the same as the value
-  asked for, letter case and all, as it does in code page 1252: the index takes МОСКВА as Москва, but this library's
-  equality in Access 97's order is the same text, and that was not measured against Access.
+- A caller's lookup - `FindRow`, an index cursor's `FindRowsByKey` - takes two values of a Text column as one when
+  their keys are one, as Jet's index does, through an index or not: with 1251, МОСКВА finds Москва and ЧАЙ finds Чай,
+  and чай does not ([Text](cursors-and-rows.md#text)).
 - The option is not used for a file of a later format, whose text is in Unicode. It takes one of Windows' ANSI code
   pages - 874, 932, 936, 949, 950 and 1250 to 1258 - the ones a Windows machine keeps such text in; any other
   number is refused with `ArgumentException` before the file is opened. With UTF-8 as the process's code page, DAO
