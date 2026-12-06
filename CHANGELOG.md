@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **On macOS, a file in use is refused with `DatabaseInUseException`** (#133), as on Windows and Linux. There .NET
+  refuses an open by the advisory lock it takes for a handle's sharing, as on Linux, with an `IOException` whose
+  HResult is macOS's `EWOULDBLOCK`, 35, and not Linux's 11: `Database.Create` beside any open handle, and any open
+  beside Access holding the file exclusively or beside a database just created, threw that `IOException` as it
+  was. What macOS keeps out and what it lets in is what Linux does, measured on `macos-latest`, where CI runs the
+  tests of how a file is shared: [Sharing a file with Access](docs/sharing.md#what-each-open-does).
 - **A lookup in an Access 97 file takes two values of a Text column as one when Jet's index does** (#167): when
   their keys in Access 97's General order are one, in the file's code page. `Cursor.FindRow` and an index cursor's
   `FindRowByKey` and `FindRowsByKey` find `ABC` by `abc`, `a-b` by `a–b`, `strasse` by `straße` and, with code page

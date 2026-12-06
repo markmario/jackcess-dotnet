@@ -12,7 +12,8 @@
 # its tests - three shares on .NET Framework, whose tests take 10 to 12 minutes
 # one after another, and all of them in one job on .NET, where they take about
 # five (scripts/Invoke-TestShard.ps1). They run on Windows, but for one that
-# runs the .NET 10 tests on Linux (#122).
+# runs the .NET 10 tests on Linux (#122), and one that runs the tests of how a
+# file is shared on macOS (#133).
 #
 # The Access referee tests (tests/JackcessDotNet.AccessTests) need Microsoft
 # Access's own engine, which hosted runners lack: access-build builds them once,
@@ -268,6 +269,32 @@ jobs:
           name: test-results-linux
           path: '**/TestResults/*.trx'
           if-no-files-found: warn
+
+  # On macOS (#133): only the tests of how a file is shared, which is what
+  # differs there, on .NET 10 - .NET's advisory locks as on Linux, and a lock
+  # held refused with macOS's EWOULDBLOCK, 35, not Linux's 11. Every test of the
+  # project passed there but for these (run 47589629967, 4m10s of tests alone),
+  # so the rest are left to the other jobs: this job takes under a minute.
+  macos:
+    name: test (net10.0, macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Why these SDKs: the build job's.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build
+        run: dotnet build tests/JackcessDotNet.Tests --configuration Release --framework net10.0
+
+      - name: Test
+        run: >
+          dotnet test --project tests/JackcessDotNet.Tests --configuration Release --no-build --framework net10.0
+          --filter-class "*FileSharingTests" --filter-class "*KeepWritersOutTests"
 
   # The Access referee tests, built once - net48, x64 - and handed to the
   # access-tests jobs, which run them without building or a .NET SDK. The
@@ -574,15 +601,15 @@ jobs:
           if-no-files-found: ignore
 
   # One check with the name this workflow's only job had, for anything that
-  # waits on "test": it passes when the build, every framework, Linux and the
-  # Access referee tests did.
+  # waits on "test": it passes when the build, every framework, Linux, macOS and
+  # the Access referee tests did.
   test:
     name: test
     if: always()
-    needs: [build, frameworks, linux, access-build, access-tests]
+    needs: [build, frameworks, linux, macos, access-build, access-tests]
     runs-on: ubuntu-latest
     steps:
-      - name: The build, every framework, Linux and the Access referee tests passed
+      - name: The build, every framework, Linux, macOS and the Access referee tests passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
