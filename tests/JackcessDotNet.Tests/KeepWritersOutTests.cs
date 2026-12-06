@@ -224,8 +224,8 @@ public sealed class KeepWritersOutTests : IDisposable
 
     // A file a writer has open is not opened to keep writers out - they cannot be kept out while one has it - and is left
     // as it was; the caller can open it again only to be read, beside the writer, as the refusal says (but not beside
-    // Access holding it exclusively, which keeps out every reader). On Linux only that holder, which shares nothing,
-    // keeps it out (measured with .NET 10, #122); the others do not, and are passed over there.
+    // Access holding it exclusively, which keeps out every reader). On Linux and macOS only that holder, which shares
+    // nothing, keeps it out (measured with .NET 10, #122 and #133); the others do not, and are passed over there.
     [Theory]
     [MemberData(nameof(Writers))]
     public void A_file_a_writer_has_open_is_refused_and_left_as_it_was(string holder)
@@ -311,7 +311,7 @@ public sealed class KeepWritersOutTests : IDisposable
 
     // Where the operating system does not keep to a handle's sharing - anywhere but Windows - a file opened to keep
     // writers out can be written to by another program all the same, so it is read as one opened with ReadOnly alone is:
-    // its pages again at every move. The seam stands in for such a system here; CI's Linux jobs run on one.
+    // its pages again at every move. The seam stands in for such a system here; CI's Linux and macOS jobs run on one.
     [Theory]
     [MemberData(nameof(FormatsAndReadings))]
     public void Where_sharing_is_not_kept_to_a_reading_reads_again_as_one_beside_a_writer_does(FileFormat format, string reading)
@@ -328,15 +328,16 @@ public sealed class KeepWritersOutTests : IDisposable
         finally { PageFile.OSEnforcesSharingForTests = null; }
     }
 
-    // On Linux .NET keeps to a handle's sharing by an advisory lock, shared for every handle that shares the file at
-    // all: a file opened to keep writers out lets them in all the same - Access's shared open, and a Database opened to
-    // be written, which writes, and the reading sees it - and keeps out only a handle that shares nothing. So there it
-    // is read as one opened with ReadOnly alone is (the test above). Measured with .NET 10 on Linux (#122).
+    // On Linux and macOS .NET keeps to a handle's sharing by an advisory lock, shared for every handle that shares the
+    // file at all: a file opened to keep writers out lets them in all the same - Access's shared open, and a Database
+    // opened to be written, which writes, and the reading sees it - and keeps out only a handle that shares nothing. So
+    // there it is read as one opened with ReadOnly alone is (the test above). Measured with .NET 10 on Linux (#122) and
+    // on macOS (#133).
     [Fact]
-    public void On_Linux_a_writer_is_let_in_and_only_a_handle_sharing_nothing_is_kept_out()
+    public void On_Linux_and_macOS_a_writer_is_let_in_and_only_a_handle_sharing_nothing_is_kept_out()
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-            Assert.Skip("What a file opened to keep writers out lets in off Windows was measured on Linux; Windows keeps every writer out.");
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && !RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            Assert.Skip("What a file opened to keep writers out lets in off Windows was measured on Linux and macOS; Windows keeps every writer out.");
         string path = ThreeThousandRows(FileFormat.Access2010);
 
         using var db = Database.Open(path, KeepingWritersOut);

@@ -263,33 +263,34 @@ $table = @{
         'SortOrdersInAccessTests.WalkPortuguese' = 208; TextMarkerInAccessTests = 4; ValuesAndEntriesInAccessTests = 5
     }
     # The samples in a 32-bit process (-X86), three processes at a time, against the redistributable's 32-bit ACE 16:
-    # the nightly run 44952727300. Some pieces take three times their 64-bit time there (BulkIndexesInAccessTests).
+    # the median of the fourteen nightly runs 44952727300 to 47578446717 (2026-11-21 to 2026-12-05). A piece's time
+    # there varies by up to four times from night to night (BulkIndexesInAccessTests, 53 to 249 s).
     x86 = @{
-        AccdbFormatsInAccessTests = 44; Access97InAccessTests = 2; BinaryLengthInAccessTests = 3
-        BulkIndexesInAccessTests = 230; CorpusInAccessTests = 14; 'CorpusInAccessTests.ReadsAccdb' = 24
-        'CorpusInAccessTests.ReadsMdb' = 17; 'CorpusInAccessTests.the_engine_reads-others' = 2
-        CurrencyInAccessTests = 6; CursorsAndRowsInAccessTests = 32; 'CursorsAndRowsInAccessTests.TAccessKeyed' = 20
-        'CursorsAndRowsInAccessTests.TAccessUnkeyed' = 12; 'CursorsAndRowsInAccessTests.TEngineKeyed' = 33
-        'CursorsAndRowsInAccessTests.TEngineUnkeyed' = 26; 'CursorsAndRowsInAccessTests.UAccess' = 12
-        'CursorsAndRowsInAccessTests.UEngine' = 15; CutKeysInAccessTests = 8; DivergentKeysInAccessTests = 2
-        EarlierEngineFilesInAccessTests = 4; EngineIndexesInAccessTests = 70
-        'EngineIndexesInAccessTests.EveryType' = 23; EngineTablesInAccessTests = 49
-        ExtendedDateLayoutsInAccessTests = 1; FailedWritesInAccessTests = 9; FileSharingInAccessTests = 15
-        ForeignKeysInAccessTests = 17; 'ForeignKeysInAccessTests.Cascades' = 20; 'ForeignKeysInAccessTests.Keys' = 21
-        ImporterInAccessTests = 7; LongValuesInAccessTests = 3; 'LongValuesInAccessTests.Accdb' = 5
-        'LongValuesInAccessTests.Mdb' = 4; LookupsInAccessTests = 3; MemoStorageInAccessTests = 4
-        NumberTextInAccessTests = 14; OverflowRowsInAccessTests = 6; PropertiesInAccessTests = 8
-        ProtectedFilesInAccessTests = 47; RoomReuseInAccessTests = 18; RowLayoutInAccessTests = 4
-        'RowLayoutInAccessTests.ReplicationIdIndex' = 5; SchemaChangesInAccessTests = 23
-        'SchemaChangesInAccessTests.Boundaries' = 69; 'SchemaChangesInAccessTests.ColumnDrops' = 6
-        'SchemaChangesInAccessTests.Drops' = 26; 'SchemaChangesInAccessTests.Names' = 5
-        'SchemaChangesInAccessTests.RelationshipDrops' = 6; 'SchemaChangesInAccessTests.Relationships' = 13
-        'SchemaChangesInAccessTests.Renames' = 24; SortOrdersInAccessTests = 4; 'SortOrdersInAccessTests.Seeks' = 90
-        'SortOrdersInAccessTests.WalkArabic' = 17; 'SortOrdersInAccessTests.WalkCyrillic' = 9
-        'SortOrdersInAccessTests.WalkDutch' = 19; 'SortOrdersInAccessTests.WalkEnglishUK' = 15
-        'SortOrdersInAccessTests.WalkGerman' = 11; 'SortOrdersInAccessTests.WalkGreek' = 10
-        'SortOrdersInAccessTests.WalkHebrew' = 17; 'SortOrdersInAccessTests.WalkItalian' = 16
-        'SortOrdersInAccessTests.WalkPortuguese' = 18; TextMarkerInAccessTests = 3; ValuesAndEntriesInAccessTests = 4
+        AccdbFormatsInAccessTests = 26; Access97InAccessTests = 1; BinaryLengthInAccessTests = 2
+        BulkIndexesInAccessTests = 140; CorpusInAccessTests = 12; 'CorpusInAccessTests.ReadsAccdb' = 16
+        'CorpusInAccessTests.ReadsMdb' = 11; 'CorpusInAccessTests.the_engine_reads-others' = 2
+        CurrencyInAccessTests = 6; CursorsAndRowsInAccessTests = 14; 'CursorsAndRowsInAccessTests.TAccessKeyed' = 14
+        'CursorsAndRowsInAccessTests.TAccessUnkeyed' = 11; 'CursorsAndRowsInAccessTests.TEngineKeyed' = 33
+        'CursorsAndRowsInAccessTests.TEngineUnkeyed' = 21; 'CursorsAndRowsInAccessTests.UAccess' = 8
+        'CursorsAndRowsInAccessTests.UEngine' = 16; CutKeysInAccessTests = 8; DivergentKeysInAccessTests = 1
+        EarlierEngineFilesInAccessTests = 3; EngineIndexesInAccessTests = 62
+        'EngineIndexesInAccessTests.EveryType' = 25; EngineTablesInAccessTests = 34
+        ExtendedDateLayoutsInAccessTests = 1; FailedWritesInAccessTests = 8; FileSharingInAccessTests = 10
+        ForeignKeysInAccessTests = 16; 'ForeignKeysInAccessTests.Cascades' = 16; 'ForeignKeysInAccessTests.Keys' = 16
+        ImporterInAccessTests = 4; LongValuesInAccessTests = 2; 'LongValuesInAccessTests.Accdb' = 5
+        'LongValuesInAccessTests.Mdb' = 4; LookupsInAccessTests = 2; MemoStorageInAccessTests = 3
+        NumberTextInAccessTests = 12; OverflowRowsInAccessTests = 6; PropertiesInAccessTests = 8
+        ProtectedFilesInAccessTests = 62; RoomReuseInAccessTests = 15; RowLayoutInAccessTests = 5
+        'RowLayoutInAccessTests.ReplicationIdIndex' = 4; SchemaChangesInAccessTests = 20
+        'SchemaChangesInAccessTests.Boundaries' = 34; 'SchemaChangesInAccessTests.ColumnDrops' = 5
+        'SchemaChangesInAccessTests.Drops' = 16; 'SchemaChangesInAccessTests.Names' = 5
+        'SchemaChangesInAccessTests.RelationshipDrops' = 4; 'SchemaChangesInAccessTests.Relationships' = 10
+        'SchemaChangesInAccessTests.Renames' = 17; SortOrdersInAccessTests = 3; 'SortOrdersInAccessTests.Seeks' = 59
+        'SortOrdersInAccessTests.WalkArabic' = 13; 'SortOrdersInAccessTests.WalkCyrillic' = 11
+        'SortOrdersInAccessTests.WalkDutch' = 13; 'SortOrdersInAccessTests.WalkEnglishUK' = 14
+        'SortOrdersInAccessTests.WalkGerman' = 11; 'SortOrdersInAccessTests.WalkGreek' = 9
+        'SortOrdersInAccessTests.WalkHebrew' = 9; 'SortOrdersInAccessTests.WalkItalian' = 14
+        'SortOrdersInAccessTests.WalkPortuguese' = 15; TextMarkerInAccessTests = 3; ValuesAndEntriesInAccessTests = 4
     }
 }
 

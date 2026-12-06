@@ -54,6 +54,11 @@ would be replaced by LF" where `core.safecrlf` is set. In such a clone, with no 
   one case of `KeepWritersOutTests`' run, leaving out the refusals Linux does not make, and the rest skip, saying
   why - and two tests pin what Linux does instead:
   [Sharing a file with Access](sharing.md#what-each-open-does).
+- CI runs `FileSharingTests` and `KeepWritersOutTests`, and no others, on .NET 10 on macOS (`macos-latest`), in one
+  job: how a file is shared is what differs there, as on Linux, and macOS refuses a file in use with an errno of its
+  own (#133). One run of every test there (47589629967, 4m10s of tests) failed only where that errno was not taken
+  for a file in use; the two classes alone take seconds, and the job under a minute. They assert there what they
+  assert on Linux.
 - The shards are balanced by tables of the seconds each test class took on CI, in `scripts/Invoke-TestShard.ps1`
   and, for the Access referee tests, `scripts/Invoke-AccessTests.ps1`. A new test class needs a row in each table
   that runs it: on a pull request, a class with none fails its job once its tests have run, with an error that
