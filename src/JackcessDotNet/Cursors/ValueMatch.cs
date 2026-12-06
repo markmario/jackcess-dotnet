@@ -97,12 +97,17 @@ internal static class ValueMatch
     /// Whether two values of a text column are equal as the column's sort order has it: their keys are one. In an
     /// Access 97 file that is so for a Text column, as Jet's index takes its values (#167): measured with Jet 4.0 and
     /// ACE 12 in code pages 1252 and 1251 (tools/access97-text-equality.ps1), where Jet's <c>=</c> without an index
-    /// compares otherwise. A Memo column of such a file, which Access 97 indexes in no order, and text whose key is not
-    /// made, is equal when it is the same text.
+    /// compares otherwise. A value longer than such a column holds - in bytes of the file's code page - is no value of
+    /// it: a key is made of a value's first 255 characters only, and Jet's Seek refuses a longer one. A Memo column of
+    /// such a file, whose equality was not measured, and text whose key is not made, is equal when it is the same text.
     /// </summary>
     private static bool SameText(Column column, string stored, string asked)
     {
-        if ((column.DataType == DataType.Text || !column.SortOrder.IsAccess97General)
+        bool access97 = column.SortOrder.IsAccess97General;
+        if (access97 && column.DataType == DataType.Text
+            && TextIndexCodes.For(column.SortOrder) is { } inCodePage && inCodePage.ByteCount(asked) > column.LengthInBytes)
+            return false;
+        if ((column.DataType == DataType.Text || !access97)
             && TextIndexCodes.For(column.SortOrder) is { } codes && codes.CanEncode(stored) && codes.CanEncode(asked))
             return codes.Encode(stored, ascending: true).AsSpan().SequenceEqual(codes.Encode(asked, ascending: true));
         return string.Equals(stored, asked, StringComparison.Ordinal);

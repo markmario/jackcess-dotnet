@@ -786,6 +786,63 @@ public sealed class Access97ReadTests
         }
     }
 
+    /// <summary>
+    /// A value longer than an Access 97 Text column holds is no value of it, and finds nothing through an index cursor
+    /// or a table cursor, though the key of its first 255 characters is a row's: Jet's Seek refused such a value ("A
+    /// value being searched or sorted on is too long", tools/access97-text-equality.ps1). Row 16 of the fixture is 255
+    /// characters, as many as its columns hold.
+    /// </summary>
+    [Fact]
+    public void A_value_longer_than_an_Access_97_Text_column_holds_finds_nothing()
+    {
+        using var db = Database.Open(Asset("access97-cp1252-equality.mdb"));
+        var table = db.GetTable("T");
+        string stored = new string('A', 254) + "x";
+        Assert.Equal(16, Convert.ToInt32(Assert.Single(table.CreateIndexCursor("ByKeyed").FindRowsByKey(stored))["Id"]));
+
+        foreach (string asked in new[] { stored + "zzz", stored + "x", stored.ToLowerInvariant() + "Y" })
+        {
+            Assert.Empty(table.CreateIndexCursor("ByKeyed").FindRowsByKey(asked));
+            Assert.Null(table.CreateCursor().FindRow("Keyed", asked));
+            Assert.Null(table.CreateCursor().FindRow("Plain", asked));
+        }
+    }
+
+    /// <summary>
+    /// A Memo column of an Access 97 file is matched as the same text, letter case and all, where a Text column is
+    /// matched by its key: the equality of a Memo was not measured. The first value of a Memo column of the corpus's
+    /// Access 97 files whose upper case is another text of the same key is found by itself and not by its upper case.
+    /// </summary>
+    [Fact]
+    public void A_Memo_column_of_an_Access_97_file_is_matched_as_the_same_text()
+    {
+        foreach (string path in TestCorpus.Files("*.mdb", "V1997"))
+        {
+            using var db = Database.Open(path);
+            foreach (string name in db.GetTableNames())
+            {
+                var table = db.GetTable(name);
+                foreach (var memo in table.Columns.Where(c => c.DataType == DataType.Memo))
+                {
+                    if (TextIndexCodes.For(memo.SortOrder) is not { IsAccess97: true } codes) continue;
+                    var values = table.Rows.Select(row => row.TryGetValue(memo.Name, out var v) ? v as string : null)
+                                           .OfType<string>().ToList();
+                    foreach (string value in values)
+                    {
+                        string upper = value.ToUpperInvariant();
+                        if (upper == value || values.Contains(upper) || !codes.CanEncode(value) || !codes.CanEncode(upper)
+                            || !codes.Encode(value, ascending: true).AsSpan().SequenceEqual(codes.Encode(upper, ascending: true)))
+                            continue;
+                        Assert.NotNull(table.CreateCursor().FindRow(memo.Name, value));
+                        Assert.Null(table.CreateCursor().FindRow(memo.Name, upper));
+                        return;
+                    }
+                }
+            }
+        }
+        Assert.Fail("No Memo column of the corpus's Access 97 files has a value whose upper case is another text of its key.");
+    }
+
     // A value as tools/access97-text-equality.ps1 writes it: \r, \n, \t and \uXXXX for the characters outside ASCII.
     private static string Unescape(string written)
     {

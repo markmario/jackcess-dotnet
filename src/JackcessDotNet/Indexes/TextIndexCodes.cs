@@ -285,6 +285,9 @@ internal sealed class TextIndexCodes
     /// <summary>For Access 97's General order, the code page of the text whose bytes it keys.</summary>
     public int CodePage => _codePage?.CodePage ?? CodePage1252.CodePage;
 
+    /// <summary>For Access 97's General order, how many bytes <paramref name="value"/> takes in the code page of the text.</summary>
+    public int ByteCount(string value) => (_codePage ?? CodePage1252).GetByteCount(value);
+
     /// <summary>True for Access 97's General order, in any code page.</summary>
     public bool IsAccess97 => _isAccess97;
 

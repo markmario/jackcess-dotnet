@@ -162,7 +162,8 @@ With code page 1251, `'МОСКВА'` is `'Москва'` and `'ЧАЙ'` is `'Ч
 keys the bytes of 1251 with the codes they have in 1252, where Ч and ч are × and ÷. Measured with Jet 4.0 and ACE
 12, through DAO's Seek and an `=` on an indexed column (`tools/access97-text-equality.ps1`). A cursor over the table
 finds the same rows, where Jet's `=` on a column with no index answers otherwise: there, a dash, a quote, a tab or a
-line break is only itself, and in 1251 a letter is one with its other case, `'чай'` with `'Чай'`. In a Memo
+line break is only itself, and in 1251 a letter is one with its other case, `'чай'` with `'Чай'`. A value longer
+than the column holds, in bytes of the code page, finds nothing, as Jet's Seek refuses one. In a Memo
 column, whose equality was not measured, and for a value with a character the code page has not, text is equal when
 it is the same text.
 
