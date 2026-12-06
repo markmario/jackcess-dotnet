@@ -14,6 +14,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   beside Access holding the file exclusively or beside a database just created, threw that `IOException` as it
   was. What macOS keeps out and what it lets in is what Linux does, measured on `macos-latest`, where CI runs the
   tests of how a file is shared: [Sharing a file with Access](docs/sharing.md#what-each-open-does).
+- **A lookup in an Access 97 file takes two values of a Text column as one when Jet's index does** (#167): when
+  their keys in Access 97's General order are one, in the file's code page. `Cursor.FindRow` and an index cursor's
+  `FindRowByKey` and `FindRowsByKey` find `ABC` by `abc`, `a-b` by `a–b`, `strasse` by `straße` and, with code page
+  1251, `Москва` by `МОСКВА`, where they found only the same text. So `FindRow` and `FindRowByKey` can return
+  another row than 2.0.0 did: the first row with the key of the text asked for, which may hold another case or form
+  of it. Measured with Jet 4.0 and ACE 12 through DAO's Seek and an `=` on an indexed column, in code pages 1252 and
+  1251 (`tools/access97-text-equality.ps1`). A table cursor finds the same rows, where Jet's `=` on a column with no
+  index compares otherwise. A value longer than the column holds finds nothing, as before and as Jet's Seek refuses
+  one. A Memo column is matched as the same text, as before.
 
 ## [2.0.0]
 

@@ -128,7 +128,9 @@ Where Access and Jackcess differ, Access is followed. Each of these is described
   which the file does not record; Java Jackcess reads it in the JVM's default charset (UTF-8 from Java 18), unless
   `DatabaseBuilder.withCharset`, `Database.setCharset` or the system property `jackcess.charset.VERSION_3` names
   another. A text index of such a file is searched here by the bytes of a value in its code page, as Jet keys it
-  ([Text in a code page](file-formats.md#text-in-a-code-page)).
+  ([Text in a code page](file-formats.md#text-in-a-code-page)), and a lookup takes two values of a Text column as one
+  when their keys are, as Jet's index does, through an index or not, where Java Jackcess's cursors compare them
+  exactly and Jet's `=` on a column with no index compares them otherwise ([Text](cursors-and-rows.md#text)).
 - **Text given for a Double or a Single** is the number Access stores for it, the nearest to its first 20 or 12
   significant digits, where Java Jackcess reads it with `Double.valueOf`, every digit, and a Single through that
   double; and **a number given for a Text column** is written as Access writes it, 15 or 7 significant digits, where

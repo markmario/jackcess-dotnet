@@ -10,9 +10,10 @@ namespace JackcessDotNet;
 /// <item>Text is equal as its column's sort order has it, which is what Access's <c>=</c> and a unique index go
 /// by (measured in General - Legacy and General: 'abc' is 'ABC', 'a' is 'a ' with a space after it, 'ss' is
 /// 'ß'; 'e' is not 'é', and '7' is not '007'): two values are equal when their index keys are, in the orders
-/// whose keys this library writes. Where no key is made - a sort order this library does not write, Access 97's
-/// among them, a character Access keys by its neighbours - text is equal when it is the same text, character
-/// for character. A text column is looked in for text and nothing else: a number looked for is the text that
+/// whose keys this library writes, and in an Access 97 file's Text column, as Jet's index has them (#167). Where no
+/// key is made - a sort order this library does not write, a character Access keys by its neighbours, a character
+/// an Access 97 file's code page has not - and in an Access 97 file's Memo column, text is equal when it is the same
+/// text, character for character. A text column is looked in for text and nothing else: a number looked for is the text that
 /// writes it, and text is never read as a number.</item>
 /// <item>A number is equal to a number of another type that is exactly the same number (#49): a Byte, Integer,
 /// Long or Large Number column's 5 for a caller's 5L, 5m or 5.0, and for no number that is not that whole number
@@ -93,13 +94,20 @@ internal static class ValueMatch
     }
 
     /// <summary>
-    /// Whether two values of a text column are equal as the column's sort order has it; as the same text where no
-    /// key is made, and in Access 97's order, whose keys are made to search its files' indexes but whose equality
-    /// was not measured, and whose key leaves some characters out altogether (a line break among them).
+    /// Whether two values of a text column are equal as the column's sort order has it: their keys are one. In an
+    /// Access 97 file that is so for a Text column, as Jet's index takes its values (#167): measured with Jet 4.0 and
+    /// ACE 12 in code pages 1252 and 1251 (tools/access97-text-equality.ps1), where Jet's <c>=</c> without an index
+    /// compares otherwise. A value longer than such a column holds - in bytes of the file's code page - is no value of
+    /// it: a key is made of a value's first 255 characters only, and Jet's Seek refuses a longer one. A Memo column of
+    /// such a file, whose equality was not measured, and text whose key is not made, is equal when it is the same text.
     /// </summary>
     private static bool SameText(Column column, string stored, string asked)
     {
-        if (!column.SortOrder.IsAccess97General
+        bool access97 = column.SortOrder.IsAccess97General;
+        if (access97 && column.DataType == DataType.Text
+            && TextIndexCodes.For(column.SortOrder) is { } inCodePage && inCodePage.ByteCount(asked) > column.LengthInBytes)
+            return false;
+        if ((column.DataType == DataType.Text || !access97)
             && TextIndexCodes.For(column.SortOrder) is { } codes && codes.CanEncode(stored) && codes.CanEncode(asked))
             return codes.Encode(stored, ascending: true).AsSpan().SequenceEqual(codes.Encode(asked, ascending: true));
         return string.Equals(stored, asked, StringComparison.Ordinal);

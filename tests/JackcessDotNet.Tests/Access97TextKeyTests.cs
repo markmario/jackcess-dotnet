@@ -230,7 +230,10 @@ public sealed class Access97TextKeyTests
             Assert.True(lookups > 100, $"{file}: {lookups} keys looked up through a text index.");
     }
 
-    /// <summary>The same through a cursor: a row is found by a text value, and the index is what finds it.</summary>
+    /// <summary>
+    /// The same through a cursor: a row is found by a text value - a row whose value has its key - and the index is
+    /// what finds it.
+    /// </summary>
     [Fact]
     public void A_cursor_finds_a_row_of_an_Access_97_file_by_a_text_value_through_its_index()
     {
@@ -251,7 +254,9 @@ public sealed class Access97TextKeyTests
                 long before = db.File.ReadCount;
                 var hit = table.CreateIndexCursor(index.Name).FindRow(column, row[column]);
                 Assert.NotNull(hit);
-                Assert.Equal(row[column], hit![column]);
+                // The first row of the value's key, which may be another text of that key: Jet's index takes the two as
+                // one, and so does a lookup (#167).
+                Assert.Equal(Hex(IndexKeys.Encode(index.Columns, new[] { row[column] })), Hex(IndexKeys.Encode(index.Columns, new[] { hit![column] })));
                 if (pages > 12)
                     Assert.True(db.File.ReadCount - before < pages, $"{name}: {db.File.ReadCount - before} pages read to find a row of a table of {pages}.");
                 found++;

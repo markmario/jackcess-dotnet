@@ -151,10 +151,21 @@ value. A relationship matches keys by a rule of its own, as Access's indexes hol
 Text is equal as its column's sort order has it, which is what Access's `=` and a unique index go by (measured in
 General - Legacy and General): `'abc'` is `'ABC'`, `'a'` is `'a '`, `'ss'` is `'ß'`; `'e'` is not `'é'`, and
 `'7'` is not `'007'`. Where this library makes no key for the text (another sort order, a character keyed by its
-neighbours) it is equal when it is the same text, and so it is in an Access 97 file, in whatever code page
-([Text in a code page](file-formats.md#text-in-a-code-page)): its keys are made to search its indexes, but its
-equality was not measured against Access, whose index takes `'МОСКВА'` as `'Москва'` there. Text is never read as a
-number.
+neighbours) it is equal when it is the same text. Text is never read as a number.
+
+In an Access 97 file, a Text column's values are equal when their keys in Access 97's General order are, in the
+file's code page ([Text in a code page](file-formats.md#text-in-a-code-page)), as Jet's index takes them ([#167]):
+`'abc'` is `'ABC'`, `'ß'` is `'ss'`, `'Æ'` is `'AE'`, `'²'` is `'2'`, `'a-b'` is `'a–b'` and `'a—b'`, `'it's'` is
+`'it’s'`, a space is a tab and a no-break space, a line break's CR is its LF, and `'pad'` is `'pad   '`; `'e'` is
+not `'é'`.
+With code page 1251, `'МОСКВА'` is `'Москва'` and `'ЧАЙ'` is `'Чай'`, but `'чай'` is not, nor `'ёлки'` `'Ёлки'`: Jet
+keys the bytes of 1251 with the codes they have in 1252, where Ч and ч are × and ÷. Measured with Jet 4.0 and ACE
+12, through DAO's Seek and an `=` on an indexed column (`tools/access97-text-equality.ps1`). A cursor over the table
+finds the same rows, where Jet's `=` on a column with no index answers otherwise: there, a dash, a quote, a tab or a
+line break is only itself, and in 1251 a letter is one with its other case, `'чай'` with `'Чай'`. A value longer
+than the column holds, in bytes of the code page, finds nothing, as Jet's Seek refuses one. In a Memo
+column, whose equality was not measured, and for a value with a character the code page has not, text is equal when
+it is the same text.
 
 ### Numbers
 
@@ -288,3 +299,4 @@ where Jackcess finds one.
 [#81]: https://github.com/markmario/jackcess-dotnet/issues/81
 [#141]: https://github.com/markmario/jackcess-dotnet/issues/141
 [#143]: https://github.com/markmario/jackcess-dotnet/issues/143
+[#167]: https://github.com/markmario/jackcess-dotnet/issues/167
