@@ -43,7 +43,9 @@
     lacks became the character Windows' best fit gives, or a question mark.
 
     The files are not the same bytes on every run, so they are committed, and this script is the record of how they
-    were made. It needs Windows 11 (or a Windows 10 whose activeCodePage takes a locale's name), the .NET SDK, and
+    were made. Of the files of 874, 949, 950, 1254, 1255, 1256 and 1257, none is committed: each was measured, and read
+    as DAO read it, and access97-cp936.mdb, access97-cp1250.mdb, access97-cp1253.mdb and access97-cp1258.mdb are kept,
+    one of each kind. It needs Windows 11 (or a Windows 10 whose activeCodePage takes a locale's name), the .NET SDK, and
     32-bit DAO 3.6 (DAO.DBEngine.36, part of Windows):
       pwsh tools/access97-code-page-fixture.ps1
 

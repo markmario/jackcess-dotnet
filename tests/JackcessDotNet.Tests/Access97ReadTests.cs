@@ -452,10 +452,11 @@ public sealed class Access97ReadTests
     // 3.6) in a process whose code page was 1251 or 932, and each .tsv beside them is what that DAO read of the file
     // with that code page and with 1252, every line led by the code page (tools/access97-code-page-fixture.ps1). Jet
     // keeps and reads the text in the process's code page, whatever the file's header says: the first two say General
-    // and code page 1252. Assets/access97-cp874.mdb, access97-cp936.mdb, access97-cp949.mdb, access97-cp950.mdb,
-    // access97-cp1250.mdb, access97-cp1253.mdb to access97-cp1258.mdb and access97-cp932-password.mdb were made the same
-    // way by ACE 12 (32-bit DAO 12): Jet 4.0's DAO made and reopened no file in 936, 949 or 950 each time it was run
-    // ("Not a valid password"), and read the others as ACE 12 did, line for line.
+    // and code page 1252. Assets/access97-cp936.mdb, access97-cp1250.mdb, access97-cp1253.mdb, access97-cp1258.mdb and
+    // access97-cp932-password.mdb were made the same way by ACE 12 (32-bit DAO 12), of the files the script made in each
+    // of Windows' other ANSI code pages: those were all read here as DAO read them, and these are kept, one of each kind.
+    // Jet 4.0's DAO, on each of two runs, failed to make or to reopen one of the files of 936, 949 and 950, a different
+    // one each time ("Not a valid password"), and read the others as ACE 12 did, line for line.
 
     /// <summary>The lines DAO read of the fixture with <paramref name="codePage"/>, each without the code page that leads it.</summary>
     private static List<string[]> AsDaoRead(string fixture, int codePage)
@@ -485,9 +486,9 @@ public sealed class Access97ReadTests
         return readings;
     }
 
-    // The code pages of a fixture with a table of nine values and a text index: every one of Windows' ANSI code pages
-    // but 1252.
-    private static readonly int[] OtherCodePages = { 874, 932, 936, 949, 950, 1250, 1251, 1253, 1254, 1255, 1256, 1257, 1258 };
+    // The code pages of a fixture with a table of nine values and a text index: two bytes a character (932, 936), one
+    // (1250, 1251, 1253), and one with combining marks (1258).
+    private static readonly int[] OtherCodePages = { 932, 936, 1250, 1251, 1253, 1258 };
 
     /// <summary>
     /// The names of the table, its columns and its indexes, and every row's text, are what DAO read with the code page
@@ -538,33 +539,19 @@ public sealed class Access97ReadTests
     /// for what Windows' best fit made of it.
     /// </summary>
     [Theory]
-    [InlineData("cp1251", 1251, 16)]
-    [InlineData("cp1251", 1252, 6)]
-    [InlineData("cp932", 932, 11)]
-    [InlineData("cp932", 1252, 4)]
-    [InlineData("cp874", 874, 10)]
-    [InlineData("cp874", 1252, 8)]
-    [InlineData("cp936", 936, 13)]
-    [InlineData("cp936", 1252, 6)]
-    [InlineData("cp949", 949, 13)]
-    [InlineData("cp949", 1252, 6)]
-    [InlineData("cp950", 950, 10)]
-    [InlineData("cp950", 1252, 6)]
-    [InlineData("cp1250", 1250, 21)]
-    [InlineData("cp1250", 1252, 15)]
-    [InlineData("cp1253", 1253, 16)]
-    [InlineData("cp1253", 1252, 6)]
-    [InlineData("cp1254", 1254, 19)]
-    [InlineData("cp1254", 1252, 12)]
-    [InlineData("cp1255", 1255, 9)]
-    [InlineData("cp1255", 1252, 6)]
-    [InlineData("cp1256", 1256, 10)]
-    [InlineData("cp1256", 1252, 8)]
-    [InlineData("cp1257", 1257, 21)]
-    [InlineData("cp1257", 1252, 15)]
-    [InlineData("cp1258", 1258, 6)]
-    [InlineData("cp1258", 1252, 6)]
-    public void Text_of_an_Access_97_file_is_found_through_its_index_as_DAO_found_it_with_the_code_page_it_is_opened_in(string fixture, int codePage, int looked)
+    [InlineData("cp1251", 1251, 9, 16)]
+    [InlineData("cp1251", 1252, 9, 6)]
+    [InlineData("cp932", 932, 9, 11)]
+    [InlineData("cp932", 1252, 9, 4)]
+    [InlineData("cp936", 936, 8, 13)]
+    [InlineData("cp936", 1252, 9, 6)]
+    [InlineData("cp1250", 1250, 9, 21)]
+    [InlineData("cp1250", 1252, 9, 15)]
+    [InlineData("cp1253", 1253, 9, 16)]
+    [InlineData("cp1253", 1252, 9, 6)]
+    [InlineData("cp1258", 1258, 9, 6)]
+    [InlineData("cp1258", 1252, 9, 6)]
+    public void Text_of_an_Access_97_file_is_found_through_its_index_as_DAO_found_it_with_the_code_page_it_is_opened_in(string fixture, int codePage, int compared, int looked)
     {
         var dao = AsDaoRead(fixture, codePage);
         using var db = OpenInCodePage(fixture, codePage);
@@ -575,17 +562,20 @@ public sealed class Access97ReadTests
         Assert.Equal(codePage, codes!.CodePage);
 
         var writer = new IndexWriter(db.File, new PageAllocator(db.File));
-        int entries = 0;
+        int entries = 0, keyed = 0;
         foreach (var (key, pointer) in writer.EntriesWithPrefix(index.RootPageNumber, Array.Empty<byte>()))
         {
             object?[] values = { Value(RowAt(table, pointer), index.Columns[0]) };
             entries++;
-            // A value whose key is not made: in 936, 949 and 950, one with ?, which those code pages also read two bytes
-            // they have no character for as. DAO wrote "naïve" as "na?ve" there.
+            // A value whose key is not made: in 936 and 950, one with ?, which those code pages also read two bytes they
+            // have no character for as. DAO wrote "naïve" as "na?ve" in 936. How many are keyed is pinned, so that a
+            // change that made fewer keys would not pass by comparing fewer.
             if (!IndexKeys.CanEncode(index.Columns[0].Column, values[0])) continue;
             Assert.Equal(Convert.ToHexString(key), Convert.ToHexString(IndexKeys.Encode(index.Columns, values)));
+            keyed++;
         }
         Assert.Equal(9, entries);
+        Assert.Equal(compared, keyed);
 
         var reader = new IndexReader(db.File, index);
         int lookups = 0;
@@ -632,7 +622,7 @@ public sealed class Access97ReadTests
     /// <summary>
     /// A password of 20 bytes in a code page of two bytes a character fills the header's 20, with no zero after them:
     /// set as パスワードパスワード with code page 932, it opens the file with that password and no other - not with its
-    /// first nine characters, nor with a character more, as DAO's did not - and it reads back whole.
+    /// first eight characters, nor with a character more, as DAO's did not - and it reads back whole.
     /// </summary>
     [Fact]
     public void A_double_byte_password_that_fills_an_Access_97_header_is_read_whole()

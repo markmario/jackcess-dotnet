@@ -160,12 +160,17 @@ page and with 1252: names, rows, the tables it found by name, a Seek through the
 other cases, and which passwords opened it (`tools/access97-code-page-fixture.ps1`; ACE 12's 32-bit DAO wrote and
 read the same). The library reads each as DAO read it with the code page it is opened in, and every key of the
 text indexes is the key it makes of the row's value. Every other one of Windows' ANSI code pages - 874, 936, 949,
-950, 1250 and 1253 to 1258 - has a file of its own beside them, `access97-cp874.mdb` to `access97-cp1258.mdb`,
-written and read the same way by ACE 12's 32-bit DAO, with Thai, Chinese, Korean, Polish and Czech, Greek, Turkish,
-Hebrew, Arabic and Persian, Baltic and Vietnamese text, and the same text of other scripts: Jet 4.0's DAO 3.6 made
-and opened no file in 936, 949 or 950 every time it was run ("Not a valid password"), and read the others as ACE 12
-did, line for line. Each reads here as DAO read it, its names and its rows, and every value is found through the
-index as DAO's Seek found it, but for the one name of [#176]. In 1258 DAO wrote ? for a Vietnamese letter that 1258
+950, 1250 and 1253 to 1258 - was measured the same way with the same script, by ACE 12's 32-bit DAO, with a file of
+Thai, Chinese, Korean, Polish and Czech, Greek, Turkish, Hebrew, Arabic and Persian, Baltic or Vietnamese text, and
+the same text of other scripts: Jet 4.0's DAO 3.6, on each of two runs, failed to make or to reopen one of the files
+of 936, 949 and 950, a different one each time ("Not a valid password"), and read the others as ACE 12 did, line
+for line. Each read here as DAO read it, its names and its rows, and every value was found through the index as
+DAO's Seek found it, but for the one name of [#176]. Four are kept beside the others, one of each kind:
+`access97-cp936.mdb` (two bytes a character), `access97-cp1250.mdb` (one, with the case pairs 1252 has),
+`access97-cp1253.mdb` (one, with case pairs 1252 does not have) and `access97-cp1258.mdb` (combining marks). In 936
+and 950, ? has no key - those code pages read two bytes they have no character for as ? too - and DAO wrote ? in a
+value there for a character the code page lacks (naïve as na?ve in 936), so such a value is looked for by reading
+the table. In 1258 DAO wrote ? for a Vietnamese letter that 1258
 has only as a letter and a combining mark (Nội became N?i), as Windows converts text to it, and could not find its
 table by the name it was given. Its Seek found Hà N?i by Hà Nội, converting the letter to ? again; this library does
 not look for a value with such a letter, as for any character the code page lacks.
