@@ -609,21 +609,32 @@ jobs:
   # those columns run against it: those whose files call SkipUnlessAceHas.
   # JACKCESS_NEW_TYPES_REQUIRED makes an ACE without them a failure here
   # rather than a skip. The Runtime is a Click-to-Run install, which cannot sit
-  # beside the redistributable's, so it has a runner of its own. Its build is
-  # pinned, so that a referee does not change under a run: 16.0.20625.20174,
-  # the Current Channel's on 2026-12-06, whose ACEOLEDB.DLL is 16.0.20625.20044
-  # (run 47594026745; the Deployment Tool ends with 400 given the DLL's number
-  # for the build's). A later build is taken by changing it
-  # here, in a pull request of its own; 16.0.20729.20014 kills a test process
-  # as it exits (#172).
+  # beside the redistributable's, so it has a runner of its own.
+  #
+  # Its build is pinned (RUNTIME_BUILD), so that a referee does not change
+  # under a run: 16.0.20625.20174, the Current Channel's on 2026-12-06, whose
+  # ACEOLEDB.DLL is 16.0.20625.20044 (run 47594026745). A later build is taken
+  # by changing it here, in a pull request of its own; 16.0.20729.20014 kills a
+  # test process as it exits (#172). Should Microsoft withdraw the pinned
+  # build, the Deployment Tool fails (exit code 400 was seen for a build it
+  # does not have) and the job fails saying the pin needs moving.
+  #
+  # The job takes some eight minutes, longer than a pull request's other jobs,
+  # and depends on a build Microsoft may withdraw, so it runs as the 32-bit
+  # shards do: on a push to main, in the nightly run and a run by hand, and on
+  # a pull request only with the ci:access-runtime label, which one that
+  # changes these tests or this job should carry. The gate job takes it
+  # skipped; run, it must pass.
   access-runtime:
     name: test (Access, Microsoft 365 Access Runtime)
     needs: access-build
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:access-runtime')
     runs-on: windows-latest
     timeout-minutes: 30
     env:
       JACKCESS_ACCESS_REQUIRED: '1'
       JACKCESS_NEW_TYPES_REQUIRED: '1'
+      RUNTIME_BUILD: '16.0.20625.20174'
     steps:
       # The Office Deployment Tool's setup.exe, tried up to four times and run
       # only when it is signed by Microsoft, as the redistributable's installer
@@ -664,7 +675,7 @@ jobs:
             $config = Join-Path $odt 'config.xml'
             Set-Content -LiteralPath $config -Value @"
           <Configuration>
-            <Add OfficeClientEdition="64" Channel="Current" Version="16.0.20625.20174">
+            <Add OfficeClientEdition="64" Channel="Current" Version="$env:RUNTIME_BUILD">
               <Product ID="AccessRuntimeRetail">
                 <Language ID="en-us" />
               </Product>
@@ -675,6 +686,7 @@ jobs:
           "@
             $installer = Start-Process -FilePath $setup -ArgumentList '/configure', $config -WorkingDirectory $odt -Wait -PassThru
             "The Office Deployment Tool ended with exit code $($installer.ExitCode)." | Add-Content -LiteralPath $log
+            Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'runtime-install.exit') -Value $installer.ExitCode
           } catch {
             "The installation failed: $_" | Add-Content -LiteralPath $log
           } finally {
@@ -728,9 +740,16 @@ jobs:
           if (Test-Path -LiteralPath $failed) {
             throw "The download of the Office Deployment Tool failed, $((Get-Content -LiteralPath $failed -Raw).Trim()). Nothing was installed; running the job again may get it."
           }
+          $exitFile = Join-Path $env:RUNNER_TEMP 'runtime-install.exit'
+          $exit = if (Test-Path -LiteralPath $exitFile) { (Get-Content -LiteralPath $exitFile -Raw).Trim() } else { 'none: the installer did not run to its end' }
+          if ($exit -ne '0') {
+            throw "The Office Deployment Tool ended with exit code $exit installing the Access Runtime's pinned build, $env:RUNTIME_BUILD. Microsoft may have withdrawn that build: the pin (RUNTIME_BUILD in .github/workflows/ci.yml) needs moving to one the Current Channel has."
+          }
+          $installed = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration').VersionToReport
+          if ($installed -ne $env:RUNTIME_BUILD) { throw "The Access Runtime installed is $installed, where the pin is $env:RUNTIME_BUILD." }
+          "Microsoft 365 Access Runtime: $installed, the pinned build."
           $clsid = (Get-ItemProperty 'Registry::HKEY_CLASSES_ROOT\Microsoft.ACE.OLEDB.12.0\CLSID').'(default)'
           $dll = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\CLSID\$clsid\InprocServer32").'(default)'
-          "Microsoft 365 Access Runtime: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration').VersionToReport)"
           "Microsoft.ACE.OLEDB.12.0: $dll, $((Get-Item -LiteralPath $dll).VersionInfo.FileVersion)"
           $probe = Join-Path $env:RUNNER_TEMP 'probe.accdb'
           $dbe = New-Object -ComObject DAO.DBEngine.120
@@ -738,14 +757,20 @@ jobs:
           try { foreach ($type in 'BIGINT', 'DATETIME2') { $db.Execute("CREATE TABLE T$type (V $type)", 128); "DAO $($dbe.Version) made a $type column." } }
           finally { $db.Close() }
 
-      # The classes whose files ask SkipUnlessAceHas for a column type, found
-      # afresh in each run so that a new one is not missed.
+      # The classes to run, found afresh in each run so that a new one is not
+      # missed: every .cs file under tests/JackcessDotNet.AccessTests, at any
+      # depth, whose text calls SkipUnlessAceHas, and the test classes (named
+      # *InAccessTests) it declares. Support/AccessReferee.cs, which defines it,
+      # declares none.
       - name: Test
         shell: pwsh
         run: |
-          $classes = @(Get-ChildItem tests/JackcessDotNet.AccessTests -Filter '*.cs' |
-            Where-Object { (Get-Content -LiteralPath $_.FullName -Raw).Contains('SkipUnlessAceHas(') } |
-            ForEach-Object { $_.Name.Split('.')[0] } | Sort-Object -Unique)
+          $classes = @(Get-ChildItem tests/JackcessDotNet.AccessTests -Filter '*.cs' -Recurse |
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } |
+            ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw } |
+            Where-Object { $_.Contains('SkipUnlessAceHas(') } |
+            ForEach-Object { [regex]::Matches($_, '\bclass\s+(\w+InAccessTests)\b') | ForEach-Object { $_.Groups[1].Value } } |
+            Sort-Object -Unique)
           if (-not $classes.Count) { throw 'No class of tests/JackcessDotNet.AccessTests calls SkipUnlessAceHas.' }
           ./scripts/Invoke-AccessTests.ps1 -OnlyClasses $classes -Parallel 2 -TrxName 'access-tests-runtime.trx'
           exit $LASTEXITCODE
@@ -777,11 +802,15 @@ jobs:
     needs: [build, frameworks, linux, macos, access-build, access-tests, access-runtime]
     runs-on: ubuntu-latest
     steps:
+      # access-runtime runs only where access-runtime's comment says, and
+      # passes here skipped, as the 32-bit shards are absent; run, it must pass.
       - name: The build, every framework, Linux, macOS and the Access referee tests passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: ${{ needs.build.result }} ${{ needs.frameworks.result }} ${{ needs.linux.result }} ${{ needs.macos.result }} ${{ needs.access-build.result }} ${{ needs.access-tests.result }}
+          RUNTIME: ${{ needs.access-runtime.result }}
         run: |
-          echo "Results: $RESULTS"
+          echo "Results: $RESULTS; access-runtime: $RUNTIME"
           for result in $RESULTS; do
             if [ "$result" != "success" ]; then exit 1; fi
           done
+          if [ "$RUNTIME" != "success" ] && [ "$RUNTIME" != "skipped" ]; then exit 1; fi

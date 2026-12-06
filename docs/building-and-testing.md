@@ -120,9 +120,12 @@ project runs its tests one after another.
   The full sweeps take over an hour of test processes.
 - **What the redistributable lacks.** Tests of Large Number and Date/Time Extended columns need an ACE that makes
   them (Access 2016 and 2019 and later); with the 2016 redistributable they are skipped, saying so. CI referees them
-  in a job of its own, `test (Access, Microsoft 365 Access Runtime)`, on every run (#155): it installs Microsoft 365's
-  free Access Runtime, 64-bit, with the Office Deployment Tool (about two minutes, with no window), at a pinned build
-  (16.0.20625.20174), and runs the classes whose files call `SkipUnlessAceHas`, with the samples or the full sweeps
+  in a job of its own, `test (Access, Microsoft 365 Access Runtime)` (#155). It runs as the 32-bit shards do: on a
+  push to `main`, every night, in a run by hand, and on a pull request only with the `ci:access-runtime` label, which
+  a pull request that changes those tests or that job should carry. It installs Microsoft 365's free Access Runtime,
+  64-bit, with the Office Deployment Tool (about two minutes, with no window), accepting its licence terms, at a
+  pinned build (Office 16.0.20625.20174); should Microsoft withdraw that build, the job fails saying the pin needs
+  moving. It runs the classes whose files call `SkipUnlessAceHas`, with the samples or the full sweeps
   as the 64-bit shards do. There `JACKCESS_NEW_TYPES_REQUIRED=1` makes an ACE without those columns a failure, not a
   skip: `Invoke-AccessTests.ps1 -OnlyClasses <class>...` runs just those classes. The Runtime cannot be installed
   beside the redistributable, so that job has its own runner, and CI has no 32-bit ACE that makes either column.
