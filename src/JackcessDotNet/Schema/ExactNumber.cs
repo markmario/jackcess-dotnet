@@ -380,8 +380,18 @@ internal readonly struct ExactNumber : IEquatable<ExactNumber>
     /// is read in time in proportion to it.
     /// </summary>
     internal static bool TryRead(string text, NumberStyles styles, NumberFormatInfo info, out ExactNumber number, int keep = int.MaxValue)
+        => TryRead(text, styles, info, out number, out _, out _, keep);
+
+    /// <summary>
+    /// <see cref="TryRead(string, NumberStyles, NumberFormatInfo, out ExactNumber, int)"/>, and besides the number
+    /// the exponent written after the digits, 0 when there is none (past 10^11 either way it is read as 10^11, with
+    /// its sign), and how many digits were written after the decimal separator.
+    /// </summary>
+    internal static bool TryRead(string text, NumberStyles styles, NumberFormatInfo info, out ExactNumber number,
+        out long exponentWritten, out long placesWritten, int keep = int.MaxValue)
     {
         number = default;
+        exponentWritten = placesWritten = 0;
         int at = 0;
         bool negative = false, signed = false, parenthesis = false;
 
@@ -433,6 +443,7 @@ internal readonly struct ExactNumber : IEquatable<ExactNumber>
             if (c >= '0' && c <= '9')
             {
                 anyDigit = true;
+                if (point) placesWritten++;
                 if (digits.Length >= keep)
                 {
                     if (!point) dropped++;
@@ -512,6 +523,7 @@ internal readonly struct ExactNumber : IEquatable<ExactNumber>
         while (at < text.Length && text[at] == '\0') at++;
         if (at < text.Length) return false;
 
+        exponentWritten = exponent;
         number = FromDigits(digits, places, exponent + dropped, negative);
         return true;
     }

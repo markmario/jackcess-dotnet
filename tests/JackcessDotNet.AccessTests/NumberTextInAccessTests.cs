@@ -79,6 +79,9 @@ namespace JackcessDotNet.AccessTests
             var random = new Random(124);
             int picks = Sweeps.Full ? 120 : 16;
             var texts = new List<string> { "-8.5635493928557935E15", "-0", "1.7976931348623158E+308", "3.40282356779733661637539395458142568448E+38" };
+            // Forms Access reads that the runtime does not (#138): an exponent written with d, and white space such as
+            // a no-break space around the number; and an exponent past what Access reads, which both refuse.
+            texts.AddRange(new[] { "1.5d3", "-2.5D-3", (char)0xA0 + "1.5", "1.5" + (char)0x3000, "1e-1073741820" });
             for (int i = 0; i < picks; i++)
             {
                 // A double of any range, subnormal ones among them, but none of the two ranges where ACE was found to
@@ -231,7 +234,7 @@ namespace JackcessDotNet.AccessTests
                 for (int id = 0; id < values.Count; id++)
                 {
                     try { table.Insert(new Row { ["Id"] = id, [values[id].Column] = values[id].Value }); }
-                    catch (OverflowException) { refusedByEngine.Add(id); }
+                    catch (Exception e) when (e is OverflowException or FormatException) { refusedByEngine.Add(id); }
                 }
             }
             Execute(path, "CREATE TABLE A (Id LONG CONSTRAINT pkA PRIMARY KEY, D FLOAT, S REAL, T TEXT(255))",
