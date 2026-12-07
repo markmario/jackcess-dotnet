@@ -362,15 +362,17 @@ internal sealed class TextIndexCodes
     /// <summary>
     /// The key of the whole of <paramref name="value"/>, its trailing spaces dropped: the key <see cref="Encode"/>
     /// makes, but of every character, where an index entry's key holds the first 255 only. Two values whose whole keys
-    /// are one are equal as Access's <c>=</c> compares them (#179). Null for a value <see cref="Encode"/> would make
-    /// no key for, at any place in it.
+    /// are one are equal as Access's <c>=</c> compares them (#179). The place of an unprintable character is told in
+    /// four bytes, where an entry's key has two, which hold the places of its first 255 characters but not those of a
+    /// long Memo's: this key is compared with another of its kind, and is no index entry's. Null for a value
+    /// <see cref="Encode"/> would make no key for, at any place in it.
     /// </summary>
     public byte[]? WholeKey(string value)
     {
         string chars = AsCodePage1252(value).TrimEnd(' ');
         foreach (char c in chars)
             if (CodesOf(c) is { Mark: MarkKind.Unkeyed } or { IsNotInCodePage: true }) return null;
-        return EncodeChars(chars, ascending: true);
+        return EncodeChars(chars, ascending: true, wide: true);
     }
 
     /// <summary>
@@ -396,7 +398,7 @@ internal sealed class TextIndexCodes
     internal bool IsContextDependent(char c) => CodesOf(c).IsContextDependent;
 
     // The key of text that is already as a key takes it: no longer than an entry holds, and trimmed or not.
-    private byte[] EncodeChars(string str, bool ascending)
+    private byte[] EncodeChars(string str, bool ascending, bool wide = false)
     {
         if (_isAccess97) return EncodeAccess97(str, ascending);
 
@@ -435,7 +437,7 @@ internal sealed class TextIndexCodes
                 (extraCodes ??= new ExtraCodes()).Add(curCharOffset, codes.Extra, codes.ExtraModifier ?? 0);
 
             if (codes.Unprintable is not null)
-                AddUnprintableCodes(curUnprintableOffset, codes.Unprintable, unprintableCodes ??= new List<byte>(), extraCodes);
+                AddUnprintableCodes(curUnprintableOffset, codes.Unprintable, unprintableCodes ??= new List<byte>(), extraCodes, wide);
 
             if (codes.CrazyFlag != 0)
             {
@@ -746,7 +748,7 @@ internal sealed class TextIndexCodes
         }
     }
 
-    private static void AddUnprintableCodes(int charOffset, byte[] codes, List<byte> unprintableCodes, ExtraCodes? extraCodes)
+    private static void AddUnprintableCodes(int charOffset, byte[] codes, List<byte> unprintableCodes, ExtraCodes? extraCodes, bool wide)
     {
         int unprintCharOffset = charOffset;
         if (extraCodes is not null)
@@ -754,6 +756,17 @@ internal sealed class TextIndexCodes
 
         int offset = UnprintableCountStart + UnprintableCountMultiplier * unprintCharOffset | UnprintableOffsetFlags;
 
+        // Two bytes tell the place in an entry's key; past about 8,190 characters they would tell two places alike.
+        if (wide)
+        {
+            unprintableCodes.Add((byte)(unprintCharOffset >> 24));
+            unprintableCodes.Add((byte)(unprintCharOffset >> 16));
+            unprintableCodes.Add((byte)(unprintCharOffset >> 8));
+            unprintableCodes.Add((byte)unprintCharOffset);
+            unprintableCodes.Add(UnprintableMidfix);
+            unprintableCodes.AddRange(codes);
+            return;
+        }
         unprintableCodes.Add((byte)(offset >> 8));
         unprintableCodes.Add((byte)offset);
         unprintableCodes.Add(UnprintableMidfix);

@@ -155,15 +155,20 @@ neighbours) it is equal when it is the same text. Text is never read as a number
 
 The whole of a value is compared, however long it is, its trailing spaces dropped ([#179]). An index key holds a
 value's first 255 characters only, and a lookup is not cut there: two Memo values that are one in their first 255
-characters and differ after them are two values, and a value longer than a Text(255) column holds finds no row,
-unless all it has past the 255th character is spaces. That is what ACE 16's `=` on a column without an index
-answers, in General - Legacy and in General, and what DAO's Seek on a Text column's index finds
-(`tools/ace-long-text-equality.ps1`). Through an index ACE answers otherwise, and not alike in the two orders: its
-Seek on a Memo's index finds the first row that begins with a 255-character value asked, and nothing for a longer
-one, not even a row that holds it; its `=` on an indexed column in General - Legacy compares the first 255
-characters only, and in General found nothing for a value of 255 characters or more. A table cursor and an index
-cursor here find the same rows, the ones the `=` without an index finds
-([Differences](differences.md#where-this-library-and-java-jackcess-differ)).
+characters and differ after them are two values, and a value of more than 255 characters finds no Text(255) row
+unless all it has past the 255th character is spaces, or keys as the row does - 254 `x` and `ss` finds 254 `x` and
+`ß`. That is what ACE 16's `=` on a column without an index answers, in General - Legacy and in General, and what
+DAO's Seek on a Text column's index finds (`tools/ace-long-text-equality.ps1`). Through an index ACE answers
+otherwise, and not alike in the two orders: its Seek on a Memo's index finds the first row that begins with a
+255-character value asked, and nothing for a longer one, trailing spaces dropped, not even a row that holds it; its
+`=` on an indexed column in General - Legacy compares a Text value's first 255 characters and a Memo's as Seek does,
+and in General found nothing for a value of 255 characters or more. A table cursor and an index cursor here find
+the same rows, the ones the `=` without an index finds: an index cursor asked for a Text value of more than 255
+characters, or a Memo value of more than 85 - a third of 255, as a character keyed as up to three letters can make
+a value that short one with a longer row's - does not narrow its search by the value's key, and compares each row
+of the index ([Differences](differences.md#where-this-library-and-java-jackcess-differ)). Every way of asking in
+both orders tells apart the characters Access 97's keys take as one ([#182]): U+0001 and U+0002, a line break of CR
+LF and of LF, a hyphen and a dash.
 
 In an Access 97 file, a Text column's values are equal when their keys in Access 97's General order are, in the
 file's code page ([Text in a code page](file-formats.md#text-in-a-code-page)), as Jet's index takes them ([#167]):
@@ -318,3 +323,4 @@ where Jackcess finds one.
 [#167]: https://github.com/markmario/jackcess-dotnet/issues/167
 [#179]: https://github.com/markmario/jackcess-dotnet/issues/179
 [#180]: https://github.com/markmario/jackcess-dotnet/issues/180
+[#182]: https://github.com/markmario/jackcess-dotnet/issues/182

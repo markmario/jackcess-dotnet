@@ -108,13 +108,23 @@ internal static class ValueMatch
     /// <c>=</c> in both engines. Past 255 characters - the limit in code page 932 too, not 255 bytes - ACE 12's Seek
     /// compares the whole value, as here, where Jet 4.0's refuses the value. A Memo column of such a file, whose
     /// equality was not measured, and text whose key is not made, is equal when it is the same text.
+    /// In a later format, two values of 255 characters or fewer are compared by their entries' keys, which are their
+    /// whole keys, and only a longer one has its whole key made; an Access 97 key is cut at 255 bytes, which in a code
+    /// page of two bytes a character is fewer characters.
     /// </summary>
     private static bool SameText(Column column, string stored, string asked)
     {
         bool access97 = column.SortOrder.IsAccess97General;
-        if ((column.DataType == DataType.Text || !access97)
-            && TextIndexCodes.For(column.SortOrder) is { } codes && codes.WholeKey(stored) is { } held && codes.WholeKey(asked) is { } wanted)
-            return held.AsSpan().SequenceEqual(wanted);
+        if ((column.DataType == DataType.Text || !access97) && TextIndexCodes.For(column.SortOrder) is { } codes)
+        {
+            if (!access97 && stored.Length <= 255 && asked.Length <= 255)
+            {
+                if (codes.CanEncode(stored) && codes.CanEncode(asked))
+                    return codes.Encode(stored, ascending: true).AsSpan().SequenceEqual(codes.Encode(asked, ascending: true));
+            }
+            else if (codes.WholeKey(stored) is { } held && codes.WholeKey(asked) is { } wanted)
+                return held.AsSpan().SequenceEqual(wanted);
+        }
         return string.Equals(stored, asked, StringComparison.Ordinal);
     }
 

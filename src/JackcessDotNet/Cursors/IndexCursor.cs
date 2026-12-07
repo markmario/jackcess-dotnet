@@ -1034,6 +1034,24 @@ public sealed class IndexCursor : Cursor
                 break;
             }
         }
+        // An entry's key holds the first 255 characters of a text value, and a row is the value asked for when the
+        // whole of each is one (ValueMatch, #179). The two cuts fall alike, and the row's entry is under the key of the
+        // value asked, unless the value asked has more than 255 characters, trailing spaces dropped - 254 x and ss is
+        // the Text value 254 x and ß, whose key is not that of 254 x and s - or, in a Memo column, whose rows may hold
+        // more than 255, more than 85, a third of 255: a character Access keys as up to three letters (ß, ﬃ) can make
+        // a value that short one with a row's longer one. From such a column on, the key does not narrow the part, and
+        // its rows are compared one by one. Measured with ACE 16, whose = without an index finds those rows
+        // (tools/ace-long-text-equality.ps1).
+        for (int i = 0; i < columns.Count; i++)
+        {
+            if (columns[i].Column.DataType is not (DataType.Text or DataType.Memo) || values[i] is not string text) continue;
+            int length = text.TrimEnd(' ').Length;
+            if (length <= 255 && (columns[i].Column.DataType == DataType.Text || length <= 85)) continue;
+            columns.RemoveRange(i, columns.Count - i);
+            values.RemoveRange(i, values.Count - i);
+            date = extended = null;
+            break;
+        }
         if (columns.Count == 0) return null;
 
         var parts = new List<(byte[] From, byte[]? Before)>();

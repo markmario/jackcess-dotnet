@@ -21,7 +21,8 @@
       longvarwchar  the same, the value a parameter of OleDbType.LongVarWChar
       seek          DAO's Seek "=" on the column's index, the table opened as dbOpenTable (Keyed and MemoKeyed only)
 
-    A value is written as runs: 'a*255+x*45' is 255 of a then 45 of x; 'sp' is a space.
+    A value is written as runs: 'a*255+x*45' is 255 of a then 45 of x; 'sp' is a space, and u00DF the character of
+    that code point.
 
     Measured with it, with Microsoft 365's ACE 16.0.20729.20014 (64-bit) on Windows 11; the three forms of = gave
     the same answers everywhere, and no answer was an error.
@@ -30,13 +31,19 @@
         a*255+x*45 finds itself and a*255+X*45 and not a*255+y*45, a*255+x*44 or a*255+x*46 find nothing, and
         a*255 finds a*255 and a*255+sp*45.
       - Seek on the Text(255) column's index finds what that = finds, in both orders.
-      - Seek on the Memo's index compares the key of the whole value asked with the key of the row's first 255
-        characters: a*255 finds the first of the rows that begin with it (a*255+x*45), and a value longer than 255
-        characters finds nothing, not even itself.
+      - Seek on the Memo's index compares the key of the whole value asked, its trailing spaces dropped, with the
+        key of the row's first 255 characters: a*255 finds the first of the rows that begin with it (a*255+x*45),
+        and a value longer than 255 characters but for trailing spaces finds nothing, not even itself.
       - The = on an indexed column differs by order. In General - Legacy it compares the keys of the first 255
         characters of a Text value (a*255+b finds a*255), and a Memo as Seek does, finding every row that begins
         with a 255-character value. In General it found nothing at all for a value of 255 characters or more -
         a*255 does not find a*255 in Text(255) - and found the short values as the = without an index does.
+      - ß is ss in all of them, where the value's first 255 characters end too: the = without an index finds the
+        Text value x*254+ß by x*254+ss (256 characters), and the Memo y*200+ß*100 by y*200+ss*100, as does Seek on
+        the Text column.
+      - In both orders every way of asking tells apart what Access 97's keys take as one (#182): the control
+        characters U+0001, U+0002 and U+0003, x and x with one of them after it, a line break of CR LF, of LF and of
+        CR CR, a hyphen and a dash, ' and ’, co-op and coop.
     The results are in the .tsv the script writes.
 
     Run it in Windows PowerShell 5.1, which has System.Data.OleDb, with a 64-bit ACE:
@@ -63,6 +70,7 @@ function Text([string] $spec) {
     foreach ($run in $spec.Split('+')) {
         $what, $times = $run.Split('*')
         if ($what -eq 'sp') { $what = ' ' }
+        elseif ($what -match '^u[0-9A-F]{4}$') { $what = [string][char][Convert]::ToInt32($what.Substring(1), 16) }
         $n = 1; if ($times) { $n = [int]$times }
         for ($i = 0; $i -lt $n; $i++) { [void]$text.Append($what) }
     }
@@ -71,13 +79,25 @@ function Text([string] $spec) {
 
 # The rows, by Id (a string: an ordered dictionary takes an int as a position): the text of Keyed and Plain, and the text of MemoKeyed and MemoPlain.
 $textRows = [ordered]@{
-    '1' = 'a*255'; '2' = 'a*254+b'; '3' = 'abc'; '4' = 'pad+sp*3'
+    '1' = 'a*255'; '2' = 'a*254+b'; '3' = 'abc'; '4' = 'pad+sp*3'; '30' = 'x*254+u00DF'
+    # Values whose keys in Access 97's order are one, and other characters Access keys by little or nothing (#182).
+    '5' = 'u0001'; '6' = 'u0002'; '7' = 'u0003'; '8' = 'AA+u000D+u000A+AA'; '9' = 'AA+u000A+AA'; '10' = 'AA+u000D+u000D+AA'
+    '20' = 'a+-+b'; '21' = 'a+u2013+b'; '22' = 'its'; '23' = 'it+u2019+s'; '24' = 'co-op'; '25' = 'coop'; '26' = 'x+u0001'
+    '27' = 'x+u0002'
 }
 $memoRows = [ordered]@{
     '11' = 'a*255+x*45'; '12' = 'a*255+y*45'; '13' = 'a*255+X*45'; '14' = 'a*255'; '15' = 'a*255+sp*45'
     '16' = 'pad+sp*3'; '17' = 'a*300+b'; '18' = 'a*255+x*44+y'; '19' = 'ABC'
+    # A character keyed as two letters, where the first 255 characters end or before them.
+    '31' = 'x*254+u00DF+t*10'; '32' = 'y*200+u00DF*100'
 }
 $asked = @(
+    # ß, keyed as ss, where the first 255 characters end, and before them.
+    'x*254+ss', 'x*254+SS', 'x*254+u00DF', 'x*254+ss+t*10', 'x*254+u00DF+t*10', 'y*200+ss*100', 'y*200+u00DF*100',
+    'y*200+ss*27+s',
+    # Control characters, line breaks, dashes and quotes (#182).
+    'u0001', 'u0002', 'u0003', 'AA+u000D+u000A+AA', 'AA+u000A+AA', 'AA+u000D+u000D+AA', 'a+-+b', 'a+u2013+b', 'its',
+    'it+u2019+s', 'co-op', 'coop', 'x+u0001', 'x+u0002', 'x',
     # Past a Text(255) column's length.
     'a*255', 'a*255+b', 'a*255+sp', 'a*255+sp*3', 'a*255+sp*300', 'A*255', 'A*255+B', 'a*256', 'a*254+b', 'a*254+B',
     'abc', 'ABC', 'pad', 'pad+sp', 'abc+sp*300',

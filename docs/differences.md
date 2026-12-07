@@ -151,10 +151,11 @@ Where Access and Jackcess differ, Access is followed. Each of these is described
 - **Text a lookup asks for** is equal to a row's as the column's sort order has it, where Jackcess compares the
   text exactly. The whole of a long value is compared, as ACE's `=` on a column without an index compares it
   ([#179]), and an index cursor finds the same rows. Access's own lookups through an index do not: ACE's Seek on a
-  Memo's index finds a row by its first 255 characters and nothing for a longer value, and its `=` on an indexed
-  column compares the first 255 characters only, in General - Legacy, or found nothing for a value that long, in
-  General. One rule cannot answer as both, and this library follows the `=` without an index, which compares
-  every character, wherever the row is found from ([Text](cursors-and-rows.md#text)). In an Access 97 file a Text
+  Memo's index finds a row by its first 255 characters and nothing for a longer value; its `=` on an indexed
+  column found nothing for a value that long in General, and in General - Legacy compares a Text value's first 255
+  characters and a Memo's as Seek does. One rule cannot answer as all of them, and this library follows the `=`
+  without an index, which compares every character, wherever the row is found from
+  ([Text](cursors-and-rows.md#text)). In an Access 97 file a Text
   column's value past 255 characters is compared whole too ([#180]), as ACE 12's Seek compares it, where Jet 4.0's
   Seek refuses such a value and the `=` on an indexed column of both engines compares the first 255 characters.
 - **A file open to be written** is kept from other writers by the file's sharing, where Java Jackcess takes no lock

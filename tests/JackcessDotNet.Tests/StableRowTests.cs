@@ -386,11 +386,18 @@ public sealed class StableRowTests : IDisposable
         Assert.Equal(3, table.CreateIndexCursor().FindRowByKey((short)3)!["Id"]);
     }
 
-    // 'a*255+x*45' is 255 of a then 45 of x, and 'sp' a space, as tools/ace-long-text-equality.ps1 writes a value.
+    // 'a*255+x*45' is 255 of a then 45 of x, 'sp' a space and u00DF the character of that code point, as
+    // tools/ace-long-text-equality.ps1 writes a value.
     private static string Runs(string spec)
         => string.Concat(spec.Split('+').Select(run => run.Split('*') is var p
-            ? string.Concat(Enumerable.Repeat(p[0] == "sp" ? " " : p[0], p.Length > 1 ? int.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture) : 1))
+            ? string.Concat(Enumerable.Repeat(RunText(p[0]), p.Length > 1 ? int.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture) : 1))
             : ""));
+
+    private static string RunText(string run)
+        => run == "sp" ? " "
+         : run.Length == 5 && run[0] == 'u' && int.TryParse(run.Substring(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int code)
+             ? ((char)code).ToString()
+         : run;
 
     private static int[] AllFound(Cursor cursor, string column, string value)
     {
@@ -445,7 +452,23 @@ public sealed class StableRowTests : IDisposable
                 $"{column} = {cells[3]}, by its index's key");
             checkedAnswers++;
         }
-        Assert.Equal(3 * 32, checkedAnswers);
+        Assert.Equal(3 * 55, checkedAnswers);
+    }
+
+    /// <summary>
+    /// Two long Memo values that differ only in where a control character is are two values, however far into them it
+    /// is: the place of such a character is part of the key a value is compared by, and an entry's key tells it in two
+    /// bytes, which past about 8,190 characters would tell two places alike (#179).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SortOrders))]
+    public void A_control_character_far_into_a_long_Memo_is_told_apart_by_its_place(FileFormat format)
+    {
+        using var db = Database.Create(_path, format);
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Note", DataType.Memo) }, "Id");
+        table.Insert(new Row { ["Id"] = 1, ["Note"] = "\u0001" + new string('a', 20000) });
+        Assert.Equal(1, table.CreateCursor().FindRow("Note", "\u0001" + new string('a', 20000))!["Id"]);
+        Assert.Null(table.CreateCursor().FindRow("Note", new string('a', 16384) + "\u0001" + new string('a', 3616)));
     }
 
     // ── The columns' own rules ───────────────────────────────────────────────
