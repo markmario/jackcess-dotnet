@@ -142,6 +142,13 @@ Where Access and Jackcess differ, Access is followed. Each of these is described
   for a Double one unit in the last place from it, and writes some numbers as text otherwise, which this
   library does not follow in a process of either bitness
   ([A bool, text or a date for a number](data-types.md#a-bool-text-or-a-date-for-a-number)).
+- **Text given for any number column** is read in the forms .NET reads in the current culture, and in two more that
+  Access reads - an exponent written with `d`, and white space such as a no-break space around the number - and
+  text Access refuses for an exponent past 1,073,741,819 either way, or for a zero past the column, is refused, where
+  Java Jackcess reads Java's forms. Some forms Access reads are refused here, such as `&H10` and white space between
+  a sign and the digits; and a zero is 0 in a Double or a Single, as 32-bit ACE stores it, where 64-bit ACE refuses
+  some and stores another number for others
+  ([A bool, text or a date for a number](data-types.md#a-bool-text-or-a-date-for-a-number), [#138]).
 - **A batch insert** goes in whole or not at all, where Jackcess's `addRows` leaves the rows before a refused one
   in the table ([CHANGELOG](../CHANGELOG.md#added)).
 - **Cursors** have no column matchers of a caller's own (Jackcess's `ColumnMatcher`), and do not find a null by
@@ -150,6 +157,18 @@ Where Access and Jackcess differ, Access is followed. Each of these is described
   `findClosestRowByEntry` and `newEntryIterable` are `IndexCursor.FindRowByKey`, `FindClosestRowByKey` and
   `FindRowsByKey`, and the start and end entries `CursorBuilder` takes are an `IndexRange`'s `StartKey` and `EndKey`
   ([Index cursors and joins](cursors-and-rows.md#index-cursors-and-joins)).
+- **Text a lookup asks for** is equal to a row's as the column's sort order has it, where Jackcess compares the
+  text exactly. The whole of a long value is compared, as ACE's `=` on a column without an index compares it
+  ([#179]), and an index cursor finds the same rows. Access's own lookups through an index do not: ACE's Seek on a
+  Memo's index finds a row by its first 255 characters and nothing for a longer value; its `=` on an indexed
+  column found nothing for a value that long in General, and in General - Legacy compares a Text value's first 255
+  characters and a Memo's as Seek does. One rule cannot answer as all of them, and this library follows the `=`
+  without an index in comparing the whole value, past the first 255 characters, wherever the row is found from
+  ([Text](cursors-and-rows.md#text)). It compares by the key, where that `=` does not always: in General it took
+  `abc` as one with an emoji and `abc`, which General's key keeps apart, and not with soft hyphens and `abc`, which
+  the key takes as one ([#186]). In an Access 97 file a Text
+  column's value past 255 characters is compared whole too ([#180]), as ACE 12's Seek compares it, where Jet 4.0's
+  Seek refuses such a value and the `=` on an indexed column of both engines compares the first 255 characters.
 - **A file open to be written** is kept from other writers by the file's sharing, where Java Jackcess takes no lock
   and says a file must not be written by two programs at once; both open a file read-only when asked, and Java
   Jackcess also opens one it cannot write to read-only without being asked, which this library leaves to the
@@ -182,4 +201,8 @@ an import makes a Large Number only in a format that has one, as Java Jackcess d
 [#28]: https://github.com/markmario/jackcess-dotnet/issues/28
 [#32]: https://github.com/markmario/jackcess-dotnet/issues/32
 [#58]: https://github.com/markmario/jackcess-dotnet/issues/58
+[#138]: https://github.com/markmario/jackcess-dotnet/issues/138
+[#179]: https://github.com/markmario/jackcess-dotnet/issues/179
+[#180]: https://github.com/markmario/jackcess-dotnet/issues/180
+[#186]: https://github.com/markmario/jackcess-dotnet/issues/186
 [#188]: https://github.com/markmario/jackcess-dotnet/issues/188

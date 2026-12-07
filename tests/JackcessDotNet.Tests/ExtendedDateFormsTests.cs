@@ -649,6 +649,38 @@ public sealed class ExtendedDateFormsTests : IDisposable
         Assert.Equal(new[] { 2 }, IdsOf(childrenOf.FindRows(parents[2])));
     }
 
+    // A lookup through an index on the date and then text - a Memo, or a Text value asked of more than 255 characters,
+    // looked for under each key a row one with it can have (#179) - finds T's row 2, its date in the second form, under
+    // the key c89bfe4 made of the date it read, as a lookup of a shorter Text value does: looked for under the key of
+    // the row's bytes alone, it was not found. The entry is made here as that version made it.
+    [Theory]
+    [InlineData(DataType.Memo)]
+    [InlineData(DataType.Text)]
+    public void A_text_after_a_date_finds_a_row_an_earlier_version_keyed_by_its_date(DataType type)
+    {
+        using var db = Database.Open(Copy(Forms));
+        var t = db.GetTable("T");
+        t.AddColumn(new ColumnDefinition("Note", type) { MaxLength = type == DataType.Text ? 255 : null });
+        // In a Text column, 130 of ß, asked as 130 of ss: 260 characters, one with the row's 130.
+        string note = type == DataType.Memo ? "abc" : new string('ß', 130);
+        string asked = type == DataType.Memo ? "ABC" : string.Concat(Enumerable.Repeat("ss", 130));
+        var cursor = t.CreateCursor();
+        Assert.NotNull(cursor.FindRow("Id", 2));
+        cursor.UpdateCurrentRow(new Row { ["Note"] = note });
+        var index = t.AddIndex(new IndexDefinition("KNote", "K", "Note"));
+
+        var target = IndexWriter.Target.For(t.Definition.TdefPageNumber, index);
+        var writer = new IndexWriter(db.File, new PageAllocator(db.File));
+        int row2 = Pointers(t)[2];
+        var bytes = new StoredExtendedDate(Encoding.ASCII.GetBytes(Stored[2]));
+        writer.Remove(target, IndexKeys.Encode(index.Columns, new object?[] { bytes, note }), row2, out bool found);
+        Assert.True(found);
+        writer.Insert(target, IndexKeys.Encode(index.Columns, new object?[] { D0, note }), row2);
+
+        Assert.Equal(new[] { 2 }, IdsOf(t.CreateIndexCursor("KNote").FindRowsByKey(bytes, asked)));
+        Assert.Equal(2, t.CreateIndexCursor("KNote").FindRow(new Row { ["K"] = bytes, ["Note"] = asked })!["Id"]);
+    }
+
     // A row 913240c entered under the key of no value - it read Access's second form as none - is found when it is
     // deleted or its date rewritten, its entry looked for under that key by the row it points at (above), and by every
     // search with VerifyIndexes, which reads the table when an index holds a row under another key than its own. Trusting

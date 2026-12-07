@@ -386,6 +386,228 @@ public sealed class StableRowTests : IDisposable
         Assert.Equal(3, table.CreateIndexCursor().FindRowByKey((short)3)!["Id"]);
     }
 
+    // 'a*255+x*45' is 255 of a then 45 of x, 'sp' a space and u00DF the character of that code point, as
+    // tools/ace-long-text-equality.ps1 writes a value.
+    private static string Runs(string spec)
+        => string.Concat(spec.Split('+').Select(run => run.Split('*') is var p
+            ? string.Concat(Enumerable.Repeat(RunText(p[0]), p.Length > 1 ? int.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture) : 1))
+            : ""));
+
+    private static string RunText(string run)
+        => run == "sp" ? " "
+         : run.Length == 5 && run[0] == 'u' && int.TryParse(run.Substring(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int code)
+             ? ((char)code).ToString()
+         : run;
+
+    private static int[] AllFound(Cursor cursor, string column, string value)
+    {
+        var ids = new List<int>();
+        for (var row = cursor.FindRow(column, value); row is not null; row = cursor.FindNextRow(column, value)) ids.Add((int)row["Id"]!);
+        ids.Sort();
+        return ids.ToArray();
+    }
+
+    /// <summary>
+    /// Text is compared whole, past the 255 characters an index key holds (#179). Assets/ace-long-text-equality.tsv
+    /// is what ACE 16 found (tools/ace-long-text-equality.ps1) in General - Legacy and in General, in a table of the
+    /// same rows: its <c>=</c> on a column without an index compares the whole value as the sort order compares
+    /// text, its trailing spaces dropped, and DAO's Seek on a Text(255) column finds the row that <c>=</c> finds
+    /// first. A table cursor and an index cursor find those rows, in a Text(255) and in a Memo column.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SortOrders))]
+    public void Text_is_compared_whole_past_the_255_characters_an_index_key_holds(FileFormat format)
+    {
+        string order = format == FileFormat.Access2000 ? "GeneralLegacy" : "General";
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Assets", "ace-long-text-equality.tsv"));
+        // "# Rows of Keyed and Plain (Text(255)): 1 a*255; 2 a*254+b; ..." and the same of MemoKeyed and MemoPlain.
+        IEnumerable<(int Id, string Value)> RowsOf(string header)
+            => lines.Single(l => l.StartsWith(header, StringComparison.Ordinal)).Substring(header.Length).Split(';')
+                .Select(r => r.Trim().Split(' ')).Select(p => (int.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture), p[1]));
+
+        using var db = Database.Create(_path, format);
+        var table = db.CreateTable("T", new[]
+        {
+            new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Code", DataType.Text) { MaxLength = 255 },
+            new ColumnDefinition("Note", DataType.Memo),
+        }, new[] { "Id" }, new[] { new IndexDefinition("ByCode", "Code"), new IndexDefinition("ByNote", "Note") });
+        foreach (var (id, value) in RowsOf("# Rows of Keyed and Plain (Text(255)): ")) table.Insert(new Row { ["Id"] = id, ["Code"] = Runs(value) });
+        foreach (var (id, value) in RowsOf("# Rows of MemoKeyed and MemoPlain (Memo): ")) table.Insert(new Row { ["Id"] = id, ["Note"] = Runs(value) });
+
+        int checkedAnswers = 0;
+        foreach (var cells in lines.Where(l => !l.StartsWith("#", StringComparison.Ordinal)).Select(l => l.Split('\t')).Where(c => c[0] == order))
+        {
+            string column = cells[2] is "Plain" or "Keyed" ? "Code" : "Note";
+            int[] found = cells[4] == "-" ? new int[0] : cells[4].Split(',').Select(i => int.Parse(i, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            string text = Runs(cells[3]);
+            if (cells[1] == "seek" && column == "Code")
+            {
+                Assert.Equal(found.FirstOrDefault(), table.CreateIndexCursor("ByCode").FindRowByKey(text)?["Id"] as int? ?? 0);
+                checkedAnswers++;
+            }
+            if (cells[1] != "literal" || cells[2] is not ("Plain" or "MemoPlain")) continue;
+            Assert.True(found.SequenceEqual(AllFound(table.CreateCursor(), column, text)), $"{column} = {cells[3]}, by a table cursor");
+            Assert.True(found.SequenceEqual(AllFound(table.CreateIndexCursor("By" + column), column, text)), $"{column} = {cells[3]}, by its index");
+            Assert.True(found.SequenceEqual(table.CreateIndexCursor("By" + column).FindRowsByKey(text).Select(r => (int)r["Id"]!).OrderBy(i => i)),
+                $"{column} = {cells[3]}, by its index's key");
+            checkedAnswers++;
+        }
+        Assert.Equal(3 * 55, checkedAnswers);
+    }
+
+    /// <summary>
+    /// An index cursor finds the Memo rows a table cursor finds, whatever their first 255 characters key: rows that
+    /// begin with characters the key leaves out (an emoji in General - Legacy, a soft hyphen in General), rows cut at
+    /// ß, rows of exactly 255 characters, and values asked shorter and longer than 255 (#179). An entry holds the key of
+    /// a row's first 255 characters, which begins with some of the inline codes of the row's whole key and then the end
+    /// marker; the cursor looks under each such beginning of the value asked's.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SortOrders))]
+    public void An_index_cursor_finds_the_Memo_rows_a_table_cursor_finds(FileFormat format)
+    {
+        string emoji = string.Concat(Enumerable.Repeat("\U0001F600", 128));
+        string[] held =
+        {
+            emoji + "abc", new string('­', 255) + "abc", "abc", "ABC" + new string(' ', 300),
+            new string('a', 254) + "ß" + new string('t', 10), new string('a', 254) + "ss" + new string('t', 10),
+            new string('a', 255), new string('a', 255) + new string('b', 50), new string('Ș', 255) + "abc",
+            new string('x', 300), "f000", "f001",
+        };
+        string[] asked =
+        {
+            "abc", "ABC", "abc   ", emoji + "ABC", new string('Ș', 255) + "abc", new string('a', 254) + "ss" + new string('t', 10),
+            new string('a', 254) + "ß" + new string('T', 10), new string('a', 255), new string('a', 255) + new string('B', 50),
+            new string('x', 300), new string('x', 299), "zzz", "f001",
+        };
+        using var db = Database.Create(_path, format);
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Note", DataType.Memo) },
+            new[] { "Id" }, new[] { new IndexDefinition("ByNote", "Note") });
+        for (int i = 0; i < held.Length; i++) table.Insert(new Row { ["Id"] = i, ["Note"] = held[i] });
+
+        foreach (string value in asked)
+        {
+            var byScan = AllFound(table.CreateCursor(), "Note", value);
+            Assert.True(byScan.SequenceEqual(AllFound(table.CreateIndexCursor("ByNote"), "Note", value)),
+                $"'{value.Substring(0, Math.Min(12, value.Length))}' ({value.Length}): {string.Join(",", byScan)} by a table cursor");
+            Assert.True(byScan.SequenceEqual(table.CreateIndexCursor("ByNote").FindRowsByKey(value).Select(r => (int)r["Id"]!).OrderBy(i => i)),
+                $"'{value.Substring(0, Math.Min(12, value.Length))}' ({value.Length}) by the index's key");
+        }
+    }
+
+    /// <summary>
+    /// An index cursor, through an ascending and a descending index, finds the rows a table cursor finds, each once,
+    /// for values made at random of pieces that try the lookup through an index (#179): letters of either case, ß and
+    /// ss, a soft hyphen and an emoji (keys of nothing in one order or the other), U+0218, a combining accent, a dash, a
+    /// control character, and the nine characters of General whose inline codes hold the end marker's byte, in values
+    /// of lengths about 0, 85, 128 and 255, asked as they are, in upper case, and as they come.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SortOrders))]
+    public void An_index_cursor_finds_the_rows_a_table_cursor_finds_of_text_made_at_random(FileFormat format)
+    {
+        string[] pieces =
+        {
+            "a", "A", "b", "ss", "SS", "\u00DF", " ", "\u00AD", "\U0001F600", "\u0218", "\u0301", "x", "-", "\u2013", "\u0001",
+            "\u0385", "\u0D57", "\u10D0", "\u1B3B", "\uFC25", "\uFC33", "\uFCC2", "\uFD3C", "\uFD3D",
+        };
+        int[] lengths = { 0, 1, 2, 3, 5, 84, 85, 86, 127, 128, 254, 255, 256, 300 };
+        var random = new Random(179);
+        string Made()
+        {
+            int length = lengths[random.Next(lengths.Length)];
+            var text = new System.Text.StringBuilder();
+            while (text.Length < length) text.Append(pieces[random.Next(pieces.Length)]);
+            return text.ToString();
+        }
+
+        using var db = Database.Create(_path, format);
+        var byAscending = new IndexDefinition("Up", "Note");
+        var byDescending = new IndexDefinition("Down", "Note") { DescendingColumns = { "Note" } };
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Note", DataType.Memo) },
+            new[] { "Id" }, new[] { byAscending, byDescending });
+        var held = Enumerable.Range(0, 120).Select(_ => Made()).ToList();
+        for (int i = 0; i < held.Count; i++) table.Insert(new Row { ["Id"] = i, ["Note"] = held[i] });
+
+        var asked = Enumerable.Range(0, 120).Select(_ => Made())
+            .Concat(held.Take(60)).Concat(held.Skip(60).Select(v => v.ToUpperInvariant())).ToList();
+        foreach (string value in asked)
+        {
+            var byScan = AllFound(table.CreateCursor(), "Note", value);
+            foreach (string index in new[] { "Up", "Down" })
+            {
+                var cursor = table.CreateIndexCursor(index);
+                var byIndex = new List<int>();
+                for (var found = cursor.FindRow("Note", value); found is not null; found = cursor.FindNextRow("Note", value))
+                    byIndex.Add((int)found["Id"]!);
+                byIndex.Sort();
+                Assert.True(byScan.SequenceEqual(byIndex), $"{value.Length} characters through {index}: {string.Join(",", byIndex)}, by a table cursor {string.Join(",", byScan)}");
+                Assert.True(byScan.SequenceEqual(table.CreateIndexCursor(index).FindRowsByKey(value).Select(r => (int)r["Id"]!).OrderBy(i => i)),
+                    $"{value.Length} characters through {index}'s key");
+            }
+        }
+    }
+
+    /// <summary>
+    /// A value of an earlier column of the index that is no value of it - text for a Long, a number past its range -
+    /// finds no row through an index on that column and a Memo, as it finds none through the index on the Long alone.
+    /// </summary>
+    [Fact]
+    public void A_value_no_earlier_column_holds_finds_nothing_through_an_index_with_a_Memo()
+    {
+        using var db = Database.Create(_path, FileFormat.Access2010);
+        var table = db.CreateTable("T", new[]
+        {
+            new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("N", DataType.Int32), new ColumnDefinition("Note", DataType.Memo),
+        }, new[] { "Id" }, new[] { new IndexDefinition("ByNNote", "N", "Note") });
+        table.Insert(new Row { ["Id"] = 1, ["N"] = 5, ["Note"] = "note" });
+        var cursor = table.CreateIndexCursor("ByNNote");
+        Assert.Equal(1, cursor.FindRowByKey(5, "note")!["Id"]);
+        Assert.Null(cursor.FindRowByKey("five", "note"));
+        Assert.Null(cursor.FindRowByKey(5_000_000_000L, "note"));
+    }
+
+    /// <summary>
+    /// A Memo value looked for through its index is looked for in the parts of the index that can hold it, and not in
+    /// all of it: a lookup of a value of 100 characters, or of 7, among 2,000 rows of such values reads a few pages of a
+    /// table that has hundreds, through an ascending index and a descending one (#179).
+    /// </summary>
+    [Fact]
+    public void A_Memo_value_is_looked_for_in_a_few_pages_of_its_index()
+    {
+        using var db = Database.Create(_path, FileFormat.Access2000);
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Note", DataType.Memo) },
+            new[] { "Id" }, new[] { new IndexDefinition("Up", "Note"), new IndexDefinition("Down", "Note") { DescendingColumns = { "Note" } } });
+        string Value(int i) => (i % 2 == 0 ? new string('m', 95) + "v" : "v") + i.ToString("D5", System.Globalization.CultureInfo.InvariantCulture);
+        table.InsertRange(Enumerable.Range(0, 2000).Select(i => new Row { ["Id"] = i, ["Note"] = Value(i) }));
+
+        foreach (string index in new[] { "Up", "Down" })
+            foreach (int id in new[] { 1234, 1235 })
+            {
+                var cursor = table.CreateIndexCursor(index);
+                long before = db.File.ReadCount;
+                Assert.Equal(id, cursor.FindRow("Note", Value(id))!["Id"]);
+                long read = db.File.ReadCount - before;
+                Assert.True(read < 40, $"{read} pages read to find a row of 2,000 through {index}");
+            }
+    }
+
+    /// <summary>
+    /// Two long Memo values that differ only in where a control character is are two values, however far into them it
+    /// is: the place of such a character is part of the key a value is compared by, and an entry's key tells it in two
+    /// bytes, which past about 8,190 characters would tell two places alike (#179).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SortOrders))]
+    public void A_control_character_far_into_a_long_Memo_is_told_apart_by_its_place(FileFormat format)
+    {
+        using var db = Database.Create(_path, format);
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Note", DataType.Memo) }, "Id");
+        table.Insert(new Row { ["Id"] = 1, ["Note"] = "\u0001" + new string('a', 20000) });
+        Assert.Equal(1, table.CreateCursor().FindRow("Note", "\u0001" + new string('a', 20000))!["Id"]);
+        Assert.Null(table.CreateCursor().FindRow("Note", new string('a', 16384) + "\u0001" + new string('a', 3616)));
+    }
+
     // ── The columns' own rules ───────────────────────────────────────────────
 
     [Fact]
