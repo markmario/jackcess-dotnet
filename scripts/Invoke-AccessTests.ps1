@@ -33,6 +33,9 @@
 # same terms as the others: only with no test failed and no unhandled exception in the output, which is what a fault
 # in managed code would have left. What a test's COM calls may have provoked in the engine cannot be told apart.
 #
+# A 64-bit process that dies of the same exit code as it exits, after it has written a complete report in which no
+# test failed, is not run again: it passes, with a warning. Microsoft 365's Access does this (#172).
+#
 # And one way of failing a test: an OleDbException whose message ACE did not write - it begins with a space,
 # " in query expression '?'.", or it is "Unknown" and nothing else - raised by ACE's own work, on a file ACE made, and
 # passing when run again. "Unknown" failed three tests of PropertiesInAccessTests in one 64-bit process, each in a
@@ -513,8 +516,10 @@ function Write-Lines($run) {
 # The tests of an xUnit.net XML report: how many ran, how many were skipped, and the name and failure of each that failed.
 function Read-Report([string] $path) {
     if (-not (Test-Path -LiteralPath $path)) { return $null }
-    [xml] $xml = Get-Content -LiteralPath $path -Raw
+    # A process that died as it wrote its report left it cut short: no report.
+    try { [xml] $xml = Get-Content -LiteralPath $path -Raw } catch { return $null }
     $assembly = $xml.SelectSingleNode('/assemblies/assembly')
+    if (-not $assembly) { return $null }
     $failures = @($xml.SelectNodes('//test[@result="Fail"]') | ForEach-Object {
         [pscustomobject]@{ Name = $_.GetAttribute('name'); Type = $_.SelectSingleNode('failure').GetAttribute('exception-type'); Message = $_.SelectSingleNode('failure/message').InnerText }
     })
@@ -549,7 +554,20 @@ while ($queue.Count -or $running.Count) {
         $lastTook[$unit.Name] = $elapsed
         $report = Read-Report $run.Report
 
-        if ($code -eq 0 -and $report -and -not $report.Errors) {
+        # A 64-bit process that died of an access violation as it exited, after its tests had run: its report is
+        # written, lists every test the listing gave it, none failed and nothing errored, and its output has no failed
+        # test and no unhandled exception. Microsoft 365's Access 16.0.20729.20014 does this - an atexit handler of
+        # Office's mso20win32client.dll, run by ExitProcess (#172) - in a few processes even with what TestEnv does
+        # about it. The tests passed, so the piece passes, with a warning naming the exit code. A process that died
+        # before its report was complete is not this, and is dealt with below as before; so is any 32-bit process.
+        $diedAtExit = -not $X86 -and $code -eq $accessViolation -and -not $run.Hung -and $report -and -not $report.Errors -and
+            -not $report.Failures.Count -and $report.Total -eq $unit.Tests.Count -and
+            -not ($output | Where-Object { $_ -match '\[FAIL\]' -or $_ -match 'Unhandled Exception' })
+        if ($diedAtExit) {
+            Write-Host "::warning::The test process of $($unit.Name) died of an access violation as it exited (exit $code), after its report showed all $($report.Total) tests run and none failed: counted as passed (#172)."
+            $notes[$unit.Name] = (@($notes[$unit.Name], "died as it exited (exit $code), every test passed") | Where-Object { $_ }) -join '; '
+        }
+        if (($code -eq 0 -or $diedAtExit) -and $report -and -not $report.Errors) {
             $ran += $report.Total
             $skipped += $report.Skipped
             Write-Host "[$($unit.Name)] ran $($report.Total) tests ($($report.Skipped) skipped) in $elapsed s; $free GB free."
@@ -581,7 +599,8 @@ while ($queue.Count -or $running.Count) {
         } elseif ($X86 -and $code -eq $accessViolation) {
             # An access violation that ended the process without .NET Framework making an exception of it: a fault in
             # native code on a thread with no managed code to raise one on, or one the runtime could not report. Neither
-            # the library nor these tests have native code (no unsafe code, no P/Invoke; COM objects are only released),
+            # the library nor these tests have native code (no unsafe code; COM objects are only released, and the one
+            # P/Invoke, once every test has run, asks COM to unload the libraries nothing holds - TestEnv, #172),
             # so it is in the runtime, ACE, DAO or what they load. Run again only with no test failed and no unhandled
             # exception written: a managed fault, the library's or a test's, would have been raised as an exception and
             # named in the output. Which native module it was is not known from the code alone. It was seen in a 32-bit

@@ -133,6 +133,13 @@ written; #145). It has also failed a statement with a message whose text is miss
 "Unknown" and nothing else). `Invoke-AccessTests.ps1` runs such a process again, and nothing else: a piece whose
 failures are all such is run once more, and fails if it fails again. None of these has been seen with Access itself.
 
+Microsoft 365's Access 16.0.20729.20014, 64-bit, has its own: a process that used ACE through OLE DB died as it
+exited, after its tests had run and its report was written, in an `atexit` handler of Office's `mso20win32client.dll`
+(exit code -1073741819, 0xC0000005; #172). So that it does not, the tests end DAO's engine and have COM unload the
+libraries nothing holds once every test has run (`Support/TestEnv.cs`). A 64-bit process that still dies so after its
+report shows every test run and none failed passes, with a warning naming the exit code; one that died before its
+report was complete fails as before.
+
 ## The test corpus
 
 `./tools/corpus.ps1` checks every corpus file against `tests/corpus/MANIFEST.sha256`. CI runs it before building.
