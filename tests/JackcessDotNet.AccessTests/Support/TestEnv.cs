@@ -22,8 +22,8 @@ namespace JackcessDotNet.AccessTests.Support
     /// Created once, before any test runs, and disposed once every test has run. xunit.runner.json sets the culture
     /// of the threads tests run on; this sets the default for any other thread.
     ///
-    /// Its end ends DAO's engine and unloads the COM libraries nothing holds any more - ACE's OLE DB provider, DAO and
-    /// what they loaded - while the process is still whole. Under Microsoft 365's Access 16.0.20729.20014, 64-bit, a
+    /// Its end unloads the COM libraries nothing holds any more - ACE's OLE DB provider and what it loaded, and in a
+    /// 64-bit process DAO too, its engine ended first - while the process is still whole. Under Microsoft 365's Access 16.0.20729.20014, 64-bit, a
     /// process that had opened an OLE DB connection to ACE died as it exited, after its tests had run and its results
     /// were written: an access violation (0xC0000005) in an <c>atexit</c> handler of Office's
     /// <c>mso20win32client.dll</c>, run by <c>ExitProcess</c> (#172). Measured on that build:
@@ -35,8 +35,10 @@ namespace JackcessDotNet.AccessTests.Support
     /// <item>These tests, four classes run again and again: every one of 36 processes died without this; 1 of 96 with
     /// the collection and <c>CoFreeUnusedLibrariesEx</c> and the engine kept; none of 60 with the engine ended too.
     /// Invoke-AccessTests.ps1 passes a 64-bit process that still dies so after its report shows every test
-    /// run and none failed.</item>
+    /// run or skipped and none failed.</item>
     /// </list>
+    /// It runs before xUnit.net writes the process's report, so a process that died here would leave none, and would
+    /// fail - or, in a 32-bit process, be run again - rather than pass.
     /// </summary>
     public sealed class TestEnv : IDisposable
     {
@@ -50,8 +52,10 @@ namespace JackcessDotNet.AccessTests.Support
         {
             // The engine, and the connections, commands and readers the tests let go of, release their COM objects
             // only when they are released or .NET collects them; a library is unloaded only once none of its objects
-            // is alive.
-            Dao.End();
+            // is alive. A 32-bit process keeps its engine to the end: there the redistributable's ACE 16 died of
+            // engines being ended (#145, see Dao), and the exit death this guards against is a 64-bit one, which the
+            // engine's end made no measurable difference to.
+            if (Environment.Is64BitProcess) Dao.End();
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();

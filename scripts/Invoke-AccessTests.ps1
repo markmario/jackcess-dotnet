@@ -516,8 +516,9 @@ function Write-Lines($run) {
 # The tests of an xUnit.net XML report: how many ran, how many were skipped, and the name and failure of each that failed.
 function Read-Report([string] $path) {
     if (-not (Test-Path -LiteralPath $path)) { return $null }
-    # A process that died as it wrote its report left it cut short: no report.
+    # A process that died as it wrote its report left it cut short, perhaps at no bytes at all: no report.
     try { [xml] $xml = Get-Content -LiteralPath $path -Raw } catch { return $null }
+    if (-not $xml) { return $null }
     $assembly = $xml.SelectSingleNode('/assemblies/assembly')
     if (-not $assembly) { return $null }
     $failures = @($xml.SelectNodes('//test[@result="Fail"]') | ForEach-Object {

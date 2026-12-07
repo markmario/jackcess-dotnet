@@ -16,7 +16,7 @@ namespace JackcessDotNet.AccessTests.Support
     /// 0xC0000005, four of 0xC000041D); engines left for .NET to end, 28 of 30 failed; one engine for the process, 2 of
     /// 90 died, both of 0xC000041D - the redistributable's own death, which Invoke-AccessTests.ps1 runs again - and
     /// none of 0xC0000005 or RPC_E_SERVERFAULT. The engine is therefore made once, the first time a test asks for it,
-    /// and kept until every test has run (<see cref="End"/>); a test lets go of the databases, recordsets and the rest
+    /// and kept until every test has run (<see cref="End"/>, in a 64-bit process) or the process ends; a test lets go of the databases, recordsets and the rest
     /// it got (<see cref="Release"/>), and never of the engine.
     ///
     /// Before that, in the same redistributable: an engine left alive by the wrappers it had handed out, then an OLE DB
@@ -37,7 +37,8 @@ namespace JackcessDotNet.AccessTests.Support
 
         /// <summary>
         /// The process's DAO engine - ACE's (DAO.DBEngine.120) where it is installed, else Jet 4.0's (DAO.DBEngine.36) -
-        /// made the first time it is asked for and kept until every test has run. Only <see cref="End"/> releases it: a
+        /// made the first time it is asked for and kept until every test has run, or in a 32-bit process until the
+        /// process ends. Only <see cref="End"/> releases it: a
         /// COM release of it by a test would leave every later test a wrapper with nothing behind it.
         ///
         /// It is given the user's workgroup file where there is one. Access keeps its system tables from a reader until
@@ -69,7 +70,8 @@ namespace JackcessDotNet.AccessTests.Support
         }
 
         /// <summary>
-        /// Ends the process's engine, once every test has run (<see cref="TestEnv"/>), so that COM can unload DAO.
+        /// Ends the process's engine, once every test has run, so that COM can unload DAO. <see cref="TestEnv"/> calls it
+        /// in a 64-bit process only.
         /// </summary>
         public static void End()
         {
