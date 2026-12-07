@@ -624,9 +624,13 @@ jobs:
   # request's other jobs, so it runs on a push to main, in the nightly run and
   # a run by hand - with the full sweeps there, as access-tests does - and on a
   # pull request only with the ci:access-runtime label, which one that changes
-  # these tests or this job should carry. The gate job takes it skipped; run,
-  # it must pass. So a pinned build Microsoft withdraws turns main red, at its
-  # next push and every night, until the pin is moved.
+  # these tests or this job should carry. The label is read from the event
+  # that starts the run, as ci:access-x86 is: adding it starts no run, so label
+  # the pull request, then push, or close and reopen it. (A labeled trigger
+  # would start a whole run for every label put on any pull request.) The gate
+  # job takes it skipped; run, it must pass. So a pinned build Microsoft
+  # withdraws turns main red, at its next push and every night, until the pin
+  # is moved.
   #
   # A piece's number in Invoke-AccessTests.ps1 is the redistributable's, and
   # the Runtime takes far longer over some (AccdbFormatsInAccessTests: 303 s of
