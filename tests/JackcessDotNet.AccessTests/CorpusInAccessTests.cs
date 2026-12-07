@@ -180,7 +180,13 @@ namespace JackcessDotNet.AccessTests
 
             bool knowsCalculatedFields;
             var dao = DaoCatalog(path, out knowsCalculatedFields);
-            if (dao == null) Assert.Skip(file + ": DAO does not open the file in this process.");
+            if (dao == null)
+            {
+                // An ACE without Large Number or Date/Time Extended opens no file with one; where it must have them, a
+                // file passed over is a referee missing.
+                if (NewTypesRequired) throw new InvalidOperationException(NewTypesRequiredVariable + "=1, and DAO does not open " + file + " in this process.");
+                Assert.Skip(file + ": DAO does not open the file in this process.");
+            }
 
             var engine = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             using (var db = Database.Open(path))
@@ -338,7 +344,10 @@ namespace JackcessDotNet.AccessTests
             }
             // A file this process has no second reader for at all.
             if (compared == 0 && passedOver.Count > 0 && passedOver.All(ReaderDoesNotOpenTheFile))
+            {
+                if (NewTypesRequired) throw new InvalidOperationException(NewTypesRequiredVariable + "=1, and no second reader in this process opens " + file + ".");
                 Assert.Skip(file + ": no second reader in this process opens the file.");
+            }
             // How much was refereed, said aloud. System tables need DAO and the user's Access workgroup file, so on
             // a machine without one (a build agent) fewer tables have a second reader: of the tables the 64-bit suite
             // compares on a machine with one, ACE reads the greater part and DAO the rest (the counts are in
