@@ -286,7 +286,9 @@ internal sealed class ObjectNames
                 if (rule._byWholeName && rule._codes.NameKey(reading, whole: true) is { } whole) _wholeKeys.Add(whole);
             }
             if (rule._alsoBy is { } also) _alsoBy = new NameKey(also, name);
-            if (rule._byCase) _upper = name.ToUpperInvariant();
+            // The final sigma ς is Σ in upper case, as DAO took it (Πόλεισ is Πόλεις); .NET Framework's invariant
+            // upper case leaves it as it is, where .NET's makes it Σ.
+            if (rule._byCase) _upper = name.ToUpperInvariant().Replace('ς', 'Σ');
             var hashes = new HashSet<int>();
             if (_upper is not null) hashes.Add(Hash(System.Text.Encoding.Unicode.GetBytes(_upper), 3));
             for (var key = this; key is not null; key = key._alsoBy)
