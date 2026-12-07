@@ -180,8 +180,8 @@ lookup of `abcde` read 428 pages, where a Text column's lookup reads two or thre
 Text column of a value of 255 characters or fewer looks under its own key alone, as before, in an Access 97 file
 too. Asked for a Memo value or a Text value of more than 255 characters, an index in an Access 97 file, and a value
 whose key is not made, are not searched so: the cursor reads every entry of the index. Every way of asking in both
-orders tells apart the characters Access 97's keys take as one ([#182]): U+0001 and U+0002, a line break of CR LF and of CR CR, a hyphen
-and a dash.
+orders tells apart the characters Access 97's keys take as one ([#182]): U+0001 and U+0002, a line break of CR LF
+and of CR CR, a hyphen and a dash.
 
 In an Access 97 file, a Text column's values are equal when their keys in Access 97's General order are, in the
 file's code page ([Text in a code page](file-formats.md#text-in-a-code-page)), as Jet's index takes them ([#167]):
