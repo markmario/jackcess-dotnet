@@ -821,9 +821,12 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
+          set -euo pipefail
+          if ! jq -e 'type == "object" and length > 0' >/dev/null 2>&1 <<<"$NEEDS"; then
+            echo "No job's result was given, or not as an object: '$NEEDS'"; exit 1
+          fi
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           count=$(jq 'length' <<<"$NEEDS")
-          if [ "$count" -lt 1 ]; then echo "No job's result was given."; exit 1; fi
           failed=$(jq -r 'to_entries[] | select(.value.result != "success" and (.key != "access-runtime" or .value.result != "skipped")) | .key' <<<"$NEEDS")
           if [ -n "$failed" ]; then echo "Not passed: $failed"; exit 1; fi
           echo "All $count passed."
