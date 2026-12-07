@@ -642,7 +642,6 @@ jobs:
     env:
       JACKCESS_ACCESS_REQUIRED: '1'
       JACKCESS_NEW_TYPES_REQUIRED: '1'
-      JACKCESS_FULL_SWEEPS: '1'
       RUNTIME_BUILD: '16.0.20625.20174'
     steps:
       # The Office Deployment Tool's setup.exe, tried up to four times and run
