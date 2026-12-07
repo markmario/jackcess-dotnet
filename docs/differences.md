@@ -101,7 +101,9 @@ Where Access and Jackcess differ, Access is followed. Each of these is described
   ([Dropping and renaming](tables-and-schema.md#dropping-and-renaming)).
 - **Names** are one as Access takes them, by their text index keys, where Jackcess takes two as one when they are
   equal without regard to case: names in another width or kana, or with an accent written as one character or as
-  two, are one here, and `xµ` and `xμ` are two ([Names](tables-and-schema.md#names)).
+  two, are one here, and `xµ` and `xμ` are two ([Names](tables-and-schema.md#names)). In an Access 97 file a table's
+  name is one with another of the same key or in another case only, where Access's TableDefs also takes its
+  full-width and half-width forms, and its katakana and hiragana, as one: this library does not follow that ([#188]).
 - **A one-to-one relationship's foreign key** has a unique index, as Access makes it, where Jackcess gives it a
   plain one ([Creating a relationship](relationships.md#creating-a-relationship)).
 - **Properties** Access wrote go back byte for byte, where Jackcess lists the names again and encodes every value
@@ -203,3 +205,4 @@ an import makes a Large Number only in a format that has one, as Java Jackcess d
 [#179]: https://github.com/markmario/jackcess-dotnet/issues/179
 [#180]: https://github.com/markmario/jackcess-dotnet/issues/180
 [#186]: https://github.com/markmario/jackcess-dotnet/issues/186
+[#188]: https://github.com/markmario/jackcess-dotnet/issues/188

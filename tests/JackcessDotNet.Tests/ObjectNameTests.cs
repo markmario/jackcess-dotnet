@@ -36,7 +36,8 @@ public sealed class ObjectNameTests : IDisposable
 
     // The rule for each kind of name - a field's, a table's, an index's - in a database of each order: General - Legacy's
     // keys in a database that sorts in General - Legacy; General's and General - Legacy's in one that sorts in General; in
-    // an Access 97 file a table's by Access 97's order, and a field's and an index's by that and General - Legacy's.
+    // an Access 97 file a table's by Access 97's order and without regard to case, and a field's and an index's by
+    // General - Legacy's (#176).
     private static readonly (string Order, ObjectNames[] Rules)[] Orders =
     {
         ("General - Legacy", new[] { ObjectNames.GeneralLegacy,  ObjectNames.GeneralLegacy, ObjectNames.GeneralLegacy }),
@@ -45,6 +46,36 @@ public sealed class ObjectNameTests : IDisposable
     };
 
     private static readonly string[] Kinds = { "fields", "tables", "indexes" };
+
+    /// <summary>
+    /// The upper case an Access 97 file's table names are compared by is the same on every target (#176): a hash of it
+    /// over every character of the Basic Multilingual Plane is one number on .NET and .NET Framework, whose invariant
+    /// upper cases differ for some characters.
+    /// </summary>
+    [Fact]
+    public void The_upper_case_of_an_Access_97_table_name_is_the_same_on_every_target()
+    {
+        var every = new char[0x10000];
+        for (int i = 0; i < every.Length; i++) every[i] = (char)i;
+        string upper = ObjectNames.NameKey.UpperCase(new string(every));
+        uint hash = 2166136261;
+        foreach (char c in upper) hash = (hash ^ c) * 16777619;
+        Assert.Equal(EveryUpperCaseHash, hash);
+    }
+
+    private const uint EveryUpperCaseHash = 1025073906;
+
+    /// <summary>
+    /// A lookup of an Access 97 table's name takes a name in another case before one of the same key: in a file of
+    /// code page 1253 holding tables ss and Ί, DAO's TableDefs found Ί by ί, whose byte is ß's (#176).
+    /// </summary>
+    [Fact]
+    public void An_Access_97_table_is_found_in_another_case_before_by_its_key()
+    {
+        var rule = ObjectNames.Access97In(1253, columns: false);
+        Assert.Equal(1, rule.Find(new[] { "gtss", "gtΊ" }, "gtί"));
+        Assert.Equal(0, rule.Find(new[] { "gtss", "gtx" }, "gtί"));
+    }
 
     // Each line: the two names in hex, what makes them a pair, and for each order DAO's verdict as a field, a table and
     // an index name: 1 one (the second refused), c two that DAO's own lookups then confuse, 2 two, - not asked.
@@ -69,6 +100,11 @@ public sealed class ObjectNameTests : IDisposable
                     if (verdict is '1' or 'c')
                     {
                         one++;
+                        // An Access 97 file is only read, and its names are compared as DAO's lookups compare them, which for
+                        // a field and an index is not always as DAO refuses to make one beside another: it refuses "xa a"
+                        // beside "xa" and a no-break space and "a", and its Fields, Indexes and SQL do not find either by
+                        // the other (tools/access97-name-lookup.ps1, #176).
+                        if (!same && verdict == '1' && Orders[o].Order == "Access 97" && k != 1 && parts[2] == "inner-00A0") continue;
                         if (!same) wrong.Add($"{parts[0]} / {parts[1]} ({parts[2]}), {Kinds[k]} in {Orders[o].Order}: one to Access, two here");
                     }
                     else

@@ -519,15 +519,70 @@ public sealed class Access97ReadTests
         foreach (var line in dao.Where(line => line[0] == "tabledef"))
         {
             bool found = db.TryGetTable(line[1], out var byName);
-            // DAO found Πόλεις by ΠΌΛΕΙς in 1253, whose Ό and ό are ¼ and Ü in 1252: not by the names' keys (#176).
-            if (fixture == "cp1253" && codePage == 1253 && line[1] == "ΠΌΛΕΙς")
-            {
-                Assert.False(found);
-                continue;
-            }
             Assert.True(found == (line[2] != "-"), $"'{line[1]}': DAO found {line[2]}, this library {(found ? byName!.Name : "nothing")}.");
             if (found) Assert.Equal(line[2], byName!.Name);
         }
+    }
+
+    /// <summary>
+    /// A table, a column and an index of an Access 97 file are found by the names DAO finds them by, in the code page
+    /// the file is opened in (#176). Assets/access97-names.mdb holds, for each of code pages 1252, 1253, 1251, 1250 and
+    /// 1257, tables named in it, each with a column and an index of its name; its .tsv is what Jet 4.0's and ACE 12's DAO
+    /// found each by, in a process of that code page, through TableDefs, Fields and Indexes and through SQL
+    /// (tools/access97-name-lookup.ps1). An object is found here by a name when DAO found it by that name either way.
+    /// Its collections take a table's name as one with its other case in the code page - Πόλεις with ΠΌΛΕΙς, Чай with
+    /// чай, which Access 97's keys of their bytes keep apart - and a column's or an index's by General - Legacy's keys
+    /// too, Æra with AEra; its SQL takes a table's name as one with another of the same key, Straße with STRASSE, a-b
+    /// with a–b. Neither takes a letter as one with its unaccented letter, nor a column's a-b with a–b, nor a column's "a b"
+    /// with "a" and a no-break space and "b".
+    /// </summary>
+    [Theory]
+    [InlineData(1252, 90)]
+    [InlineData(1253, 129)]
+    [InlineData(1251, 75)]
+    [InlineData(1250, 57)]
+    [InlineData(1257, 48)]
+    [InlineData(1256, 21)]
+    [InlineData(1254, 24)]
+    public void A_name_of_an_Access_97_file_finds_what_DAO_finds_by_it(int codePage, int asked)
+    {
+        var dao = File.ReadAllLines(Asset("access97-names.tsv"), System.Text.Encoding.UTF8)
+            .Where(line => line.Length > 0 && line[0] != '#')
+            .Select(line => line.Split('\t'))
+            .Where(line => line[0] == codePage.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .ToList();
+        using var db = Database.Open(Asset("access97-names.mdb"),
+                                     new DatabaseOpenOptions { Access97CodePage = codePage == 1252 ? null : codePage });
+        var codePageText = System.Text.Encoding.GetEncoding(codePage, System.Text.EncoderFallback.ExceptionFallback, System.Text.DecoderFallback.ExceptionFallback);
+        bool InCodePage(string name)
+        {
+            try { return codePageText.GetString(codePageText.GetBytes(name)) == name; }
+            catch (System.Text.EncoderFallbackException) { return false; }
+        }
+        var wrong = new List<string>();
+        int lookups = 0;
+        foreach (var group in dao.GroupBy(line => (Kind: line[2].Replace("sql-", ""), Name: Unescape(line[3]), Asked: Unescape(line[4]))))
+        {
+            // The name TableDefs, Fields or Indexes found, by either engine; for a table that TableDefs did not find,
+            // the table itself where SQL found it, unless the name asked has a character the code page has not, which
+            // SQL found by what Windows' best fit made of it.
+            string? byCollection = group.Where(line => !line[2].StartsWith("sql-", StringComparison.Ordinal) && line[5] != "-")
+                                        .Select(line => Unescape(line[5])).Distinct().SingleOrDefault();
+            bool bySql = group.Any(line => line[2] == "sql-table" && line[5] != "-") && InCodePage(group.Key.Asked);
+            string? expected = byCollection ?? (group.Key.Kind == "table" && bySql ? group.Key.Name : null);
+            var table = db.GetTable(group.Key.Name);
+            string? found = group.Key.Kind switch
+            {
+                "table"  => db.TryGetTable(group.Key.Asked, out var byName) ? byName.Name : null,
+                "column" => table.Definition.FindColumn(group.Key.Asked)?.Name,
+                _        => table.Definition.FindIndex(group.Key.Asked)?.Name,
+            };
+            if (found != expected)
+                wrong.Add($"{group.Key.Kind} '{group.Key.Name}' by '{group.Key.Asked}': DAO finds {expected ?? "nothing"}, this library {found ?? "nothing"}");
+            lookups++;
+        }
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+        Assert.Equal(asked, lookups);
     }
 
     /// <summary>
