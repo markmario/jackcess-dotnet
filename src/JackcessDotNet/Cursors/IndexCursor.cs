@@ -1151,7 +1151,9 @@ public sealed class IndexCursor : Cursor
     /// value's inline codes are a beginning of the value asked's, among them every zero-length value, whose entry is
     /// the flag and the end marker alone, as is the entry of a row whose first 255 characters the key leaves out
     /// entirely. Nothing in an entry tells such a row from a shorter one. Null where none of this can be said:
-    /// Access 97's order, a value whose key is not made, or earlier columns whose key is not.
+    /// Access 97's order, a value whose key is not made, earlier columns whose key is not, or earlier columns with a
+    /// Date/Time Extended value in another form than the first, which earlier versions may have keyed by its date
+    /// (<see cref="StoredExtendedDate.AsEarlierVersionsRead"/>): the caller then looks by the earlier columns alone.
     /// </para>
     /// </summary>
     private static List<(byte[] From, byte[]? Before)>? TextPartsFor(List<IndexColumn> columns, List<object?> values)
@@ -1167,6 +1169,9 @@ public sealed class IndexCursor : Cursor
             var leading = columns.Take(last).ToList();
             var given = values.Take(last).ToList();
             if (!IndexKeys.CanSearch(leading, given)) return null;
+            // A Date/Time Extended value in another form than the first may be under the key earlier versions made of
+            // its date as well (PartsFor): those keys are looked under by the earlier columns alone.
+            if (StoredExtendedDate.AsEarlierVersionsRead(given, asFrom2930d3f: false).Any()) return null;
             earlier = IndexKeys.EncodeWhole(leading, given);
         }
         byte flag = IndexKeys.EncodeText(codes, ascending, string.Empty)[0];
