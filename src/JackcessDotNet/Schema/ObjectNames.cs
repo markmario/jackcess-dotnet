@@ -18,10 +18,15 @@ namespace JackcessDotNet;
 /// already there, and finding the first by the name of the second - in a process that had used such a database through
 /// DAO before. That also takes as one some names Access keeps apart there - Ü and U with a combining diaeresis, "x"
 /// and "x" with a character General - Legacy has no code for (U+03F3, U+FEFF).
-/// In an Access 97 file, which this library only reads, a table's name is compared by the index keys of Access 97's
-/// General order alone - DAO keeps apart there a name ending in a space and one ending in a no-break space, whose whole
-/// keys are equal - and a column's or an index's by those and by General - Legacy's keys, by which DAO's Fields and
-/// Indexes take some names as one there (Þ and TH).
+/// In an Access 97 file, which this library only reads, a name is one with another when either of DAO's lookups takes it
+/// so (#176, tools/access97-name-lookup.ps1, measured with Jet 4.0 and ACE 12 in code pages 1252, 1253, 1251, 1250 and
+/// 1257). A table's name is compared by the index keys of Access 97's General order of its bytes in the file's code
+/// page, as SQL finds a table - Straße is STRASSE, a-b is a–b - and DAO keeps apart a name ending in a space and one
+/// ending in a no-break space, whose whole keys are equal; and without regard to case, as DAO's TableDefs finds one -
+/// Πόλεις is ΠΌΛΕΙς and Чай is чай, which those keys keep apart, the bytes of ό and Ό being Ü and ¼ in 1252. A column's
+/// or an index's name is compared by General - Legacy's keys, as DAO's Fields and Indexes, and SQL, find one (Æra is
+/// AEra, Þ is TH, Πόλεις is ΠΌΛΕΙς), and not by Access 97's keys, by which a-b is a–b and, in 1253, ί is ss: neither
+/// lookup finds a column so.
 /// </para>
 /// <para>
 /// A name with a character Access keys by the characters around it (ー, 々, ゝ, the shadda) is taken as one with
@@ -38,36 +43,41 @@ namespace JackcessDotNet;
 internal sealed class ObjectNames
 {
     /// <summary>Names compared by General - Legacy's keys: a Jet4 or ACE file's columns and indexes, and a row a caller makes.</summary>
-    internal static ObjectNames GeneralLegacy { get; } = new(TextIndexCodes.GeneralLegacy, byWholeName: true, alsoBy: null);
+    internal static ObjectNames GeneralLegacy { get; } = new(TextIndexCodes.GeneralLegacy, byWholeName: true, alsoBy: null, byCase: false);
 
     /// <summary>
     /// The names a catalog keeps in General, Access 2010's order: by its keys, and by General - Legacy's, which DAO's
     /// own lookups take some names as one by there - Ȥ and ȥ, two tables General's keys keep apart and DAO then cannot
     /// tell apart by name.
     /// </summary>
-    internal static ObjectNames General { get; } = new(TextIndexCodes.General, byWholeName: true, alsoBy: GeneralLegacy);
-
-    /// <summary>The names an Access 97 file's catalog keeps - its tables' - by the index keys of its General order.</summary>
-    internal static ObjectNames Access97 { get; } = new(TextIndexCodes.Access97, byWholeName: false, alsoBy: null);
+    internal static ObjectNames General { get; } = new(TextIndexCodes.General, byWholeName: true, alsoBy: GeneralLegacy, byCase: false);
 
     /// <summary>
-    /// The names of an Access 97 file's columns and indexes: by the index keys of its General order, and by General -
-    /// Legacy's keys, by which DAO's Fields and Indexes take some names as one there (Þ and TH).
+    /// The names an Access 97 file's catalog keeps - its tables' - by the index keys of its General order, and without
+    /// regard to case.
     /// </summary>
-    internal static ObjectNames Access97Columns { get; } = new(TextIndexCodes.Access97, byWholeName: false, alsoBy: GeneralLegacy);
+    internal static ObjectNames Access97 { get; } = new(TextIndexCodes.Access97, byWholeName: false, alsoBy: null, byCase: true);
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, ObjectNames> Access97Tables = new(), Access97ColumnsIn = new();
+    /// <summary>
+    /// The names of an Access 97 file's columns and indexes, in any code page: by General - Legacy's keys, by which DAO's
+    /// Fields and Indexes take some names as one there (Þ and TH, Æ and AE).
+    /// </summary>
+    internal static ObjectNames Access97Columns => GeneralLegacy;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, ObjectNames> Access97Tables = new();
 
     /// <summary>
     /// <see cref="Access97"/>, or with <paramref name="columns"/> <see cref="Access97Columns"/>, for an Access 97 file
-    /// whose text is in <paramref name="codePage"/>: by the index keys of the bytes of the names in it
-    /// (<see cref="TextIndexCodes.Access97In"/>). DAO, with the code page 1251, found a table named "Города" by "ГОРОДА"
-    /// and "города", as those keys have it (tools/access97-code-page-fixture.ps1).
+    /// whose text is in <paramref name="codePage"/>: a table's name by the index keys of the bytes of the names in it
+    /// (<see cref="TextIndexCodes.Access97In"/>) and without regard to case, the case of the characters the names read
+    /// as in that code page - the one the file is opened in (<see cref="DatabaseOpenOptions.Access97CodePage"/>), or
+    /// 1252. DAO, with the code page 1251, found a table named "Города" by "ГОРОДА" and "города"
+    /// (tools/access97-code-page-fixture.ps1), and "Чай" by "чай", whose bytes' keys differ (#176).
     /// </summary>
     internal static ObjectNames Access97In(int codePage, bool columns)
-        => codePage == TextIndexCodes.Access97.CodePage ? (columns ? Access97Columns : Access97)
-         : (columns ? Access97ColumnsIn : Access97Tables).GetOrAdd(codePage,
-               cp => new(TextIndexCodes.Access97In(cp), byWholeName: false, alsoBy: columns ? GeneralLegacy : null));
+        => columns ? Access97Columns
+         : codePage == TextIndexCodes.Access97.CodePage ? Access97
+         : Access97Tables.GetOrAdd(codePage, cp => new(TextIndexCodes.Access97In(cp), byWholeName: false, alsoBy: null, byCase: true));
 
     /// <summary>
     /// The rule for the names a catalog sorting in <paramref name="order"/> keeps - tables, queries, relationships - or
@@ -98,17 +108,19 @@ internal sealed class ObjectNames
     private readonly TextIndexCodes _codes;
     private readonly bool _byWholeName;
     private readonly ObjectNames? _alsoBy;
+    private readonly bool _byCase;
 
     // The keys of the names compared lately, by the name exactly: a table's columns are looked up row after row, and the
     // catalog's names scan after scan. A key is a few dozen bytes; the cache is emptied when it holds this many.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, NameKey> _keys = new(StringComparer.Ordinal);
     private const int MostKeysKept = 4096;
 
-    private ObjectNames(TextIndexCodes codes, bool byWholeName, ObjectNames? alsoBy)
+    private ObjectNames(TextIndexCodes codes, bool byWholeName, ObjectNames? alsoBy, bool byCase)
     {
         _codes       = codes;
         _byWholeName = byWholeName;
         _alsoBy      = alsoBy;
+        _byCase      = byCase;
     }
 
     /// <summary>The keys <paramref name="name"/> is compared by: worked out once, for a name compared with many.</summary>
@@ -256,13 +268,15 @@ internal sealed class ObjectNames
 
     /// <summary>
     /// The keys a name is compared by: for each of its readings, its index key and - where the rule compares whole names
-    /// - its whole key, in the rule's order and in the order its lookups also go by.
+    /// - its whole key, in the rule's order and in the order its lookups also go by; and where the rule compares names
+    /// without regard to case, the name in upper case.
     /// </summary>
     internal sealed class NameKey
     {
         private readonly List<byte[]> _indexKeys = new(2);
         private readonly List<byte[]> _wholeKeys = new(2);
         private readonly NameKey? _alsoBy;
+        private readonly string? _upper;
 
         internal NameKey(ObjectNames rule, string name)
         {
@@ -272,7 +286,9 @@ internal sealed class ObjectNames
                 if (rule._byWholeName && rule._codes.NameKey(reading, whole: true) is { } whole) _wholeKeys.Add(whole);
             }
             if (rule._alsoBy is { } also) _alsoBy = new NameKey(also, name);
+            if (rule._byCase) _upper = name.ToUpperInvariant();
             var hashes = new HashSet<int>();
+            if (_upper is not null) hashes.Add(Hash(System.Text.Encoding.Unicode.GetBytes(_upper), 3));
             for (var key = this; key is not null; key = key._alsoBy)
             {
                 foreach (var bytes in key._indexKeys) hashes.Add(Hash(bytes, 1));
@@ -301,6 +317,7 @@ internal sealed class ObjectNames
         /// <summary>Whether this name and <paramref name="other"/>'s are one to Access: any of their keys equal.</summary>
         internal bool IsOneWith(NameKey other)
             => AnyEqual(_indexKeys, other._indexKeys) || AnyEqual(_wholeKeys, other._wholeKeys)
+            || (_upper is not null && string.Equals(_upper, other._upper, StringComparison.Ordinal))
             || (_alsoBy is not null && other._alsoBy is not null && _alsoBy.IsOneWith(other._alsoBy));
 
         /// <summary>Whether this name's first reading has <paramref name="other"/>'s index key: a name the catalog's index takes as the same.</summary>

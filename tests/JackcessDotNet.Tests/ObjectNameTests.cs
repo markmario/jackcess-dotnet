@@ -36,7 +36,8 @@ public sealed class ObjectNameTests : IDisposable
 
     // The rule for each kind of name - a field's, a table's, an index's - in a database of each order: General - Legacy's
     // keys in a database that sorts in General - Legacy; General's and General - Legacy's in one that sorts in General; in
-    // an Access 97 file a table's by Access 97's order, and a field's and an index's by that and General - Legacy's.
+    // an Access 97 file a table's by Access 97's order and without regard to case, and a field's and an index's by
+    // General - Legacy's (#176).
     private static readonly (string Order, ObjectNames[] Rules)[] Orders =
     {
         ("General - Legacy", new[] { ObjectNames.GeneralLegacy,  ObjectNames.GeneralLegacy, ObjectNames.GeneralLegacy }),
@@ -69,6 +70,11 @@ public sealed class ObjectNameTests : IDisposable
                     if (verdict is '1' or 'c')
                     {
                         one++;
+                        // An Access 97 file is only read, and its names are compared as DAO's lookups compare them, which for
+                        // a field and an index is not always as DAO refuses to make one beside another: it refuses "xa a"
+                        // beside "xa" and a no-break space and "a", and its Fields, Indexes and SQL do not find either by
+                        // the other (tools/access97-name-lookup.ps1, #176).
+                        if (!same && verdict == '1' && Orders[o].Order == "Access 97" && k != 1 && parts[2] == "inner-00A0") continue;
                         if (!same) wrong.Add($"{parts[0]} / {parts[1]} ({parts[2]}), {Kinds[k]} in {Orders[o].Order}: one to Access, two here");
                     }
                     else
