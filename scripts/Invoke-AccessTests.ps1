@@ -73,7 +73,9 @@
 #
 # The redistributable can also hang: a DAO or OLE DB call that never returns. A process that runs far longer than its
 # number (five times it, and at least ten minutes) is ended and counted as one that died inside the engine, so it is run
-# again, up to twice; a test that truly never ends still fails, on its third attempt.
+# again, up to twice; a test that truly never ends still fails, on its third attempt. -MinimumLimit raises the "at least"
+# from 600 s: the numbers are the redistributable's, and another engine can take far longer over the same piece (CI's job
+# with Microsoft 365's Access Runtime, where AccdbFormatsInAccessTests took 303 s of samples against the table's 17).
 #
 # -ProcessorsEach keeps each process to that many logical processors of its own (0, the default, leaves them all): the
 # redistributable's deaths are in its own threads, and CI gives each process one processor.
@@ -83,7 +85,9 @@
 #
 # -OnlyClasses runs only the pieces of the test classes named, and checks that every test of theirs ran. CI's job with
 # Microsoft 365's Access Runtime runs so the classes whose tests need Large Number or Date/Time Extended columns (#155).
-# A row of a timing table for a piece of another class is no stale row there, so none is warned of.
+# A row of a timing table for a piece of another class is no stale row there, so none is warned of. Several classes are
+# an array where the script is called from PowerShell (-OnlyClasses A, B), or one string with commas between them, which
+# is what pwsh -File passes (-OnlyClasses A,B).
 param(
     [string] $TrxName = 'access-tests.trx',
     [ValidateRange(1, 64)] [int] $Shard = 1,
@@ -92,9 +96,11 @@ param(
     [ValidateRange(0, 64)] [int] $ProcessorsEach = 0,
     [switch] $RequireTimings,
     [switch] $X86,
-    [string[]] $OnlyClasses
+    [string[]] $OnlyClasses,
+    [ValidateRange(600, 7200)] [int] $MinimumLimit = 600
 )
 if ($Shard -gt $Shards) { throw "Shard $Shard of $Shards does not exist." }
+$OnlyClasses = @($OnlyClasses | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -519,7 +525,7 @@ function Start-Unit($entry) {
     }
     $running.Add([pscustomobject]@{
         Entry = $entry; Temp = $temp; Report = "$report.xml"; Output = [System.Collections.Generic.List[string]]::new(); Slot = $slot
-        Clock = [Diagnostics.Stopwatch]::StartNew(); Process = $process; Limit = [math]::Max(600, 5 * (Get-Seconds $unit.Name)); Hung = $false
+        Clock = [Diagnostics.Stopwatch]::StartNew(); Process = $process; Limit = [math]::Max($MinimumLimit, 5 * (Get-Seconds $unit.Name)); Hung = $false
     })
 }
 
