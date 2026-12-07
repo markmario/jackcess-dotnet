@@ -549,6 +549,25 @@ public sealed class StableRowTests : IDisposable
     }
 
     /// <summary>
+    /// A value of an earlier column of the index that is no value of it - text for a Long, a number past its range -
+    /// finds no row through an index on that column and a Memo, as it finds none through the index on the Long alone.
+    /// </summary>
+    [Fact]
+    public void A_value_no_earlier_column_holds_finds_nothing_through_an_index_with_a_Memo()
+    {
+        using var db = Database.Create(_path, FileFormat.Access2010);
+        var table = db.CreateTable("T", new[]
+        {
+            new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("N", DataType.Int32), new ColumnDefinition("Note", DataType.Memo),
+        }, new[] { "Id" }, new[] { new IndexDefinition("ByNNote", "N", "Note") });
+        table.Insert(new Row { ["Id"] = 1, ["N"] = 5, ["Note"] = "note" });
+        var cursor = table.CreateIndexCursor("ByNNote");
+        Assert.Equal(1, cursor.FindRowByKey(5, "note")!["Id"]);
+        Assert.Null(cursor.FindRowByKey("five", "note"));
+        Assert.Null(cursor.FindRowByKey(5_000_000_000L, "note"));
+    }
+
+    /// <summary>
     /// A Memo value looked for through its index is looked for in the parts of the index that can hold it, and not in
     /// all of it: a lookup of a value of 100 characters, or of 7, among 2,000 rows of such values reads a few pages of a
     /// table that has hundreds, through an ascending index and a descending one (#179).

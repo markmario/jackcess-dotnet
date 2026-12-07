@@ -1045,7 +1045,16 @@ public sealed class IndexCursor : Cursor
         {
             if (columns[i].Column.DataType is not (DataType.Text or DataType.Memo) || values[i] is null) continue;
             if (columns[i].Column.DataType == DataType.Text && RowValues.TextOf(values[i]!).TrimEnd(' ').Length <= 255) continue;
-            var cutAt = TextPartsFor(columns.Take(i + 1).ToList(), values.Take(i + 1).ToList());
+            List<(byte[] From, byte[]? Before)>? cutAt;
+            try
+            {
+                cutAt = TextPartsFor(columns.Take(i + 1).ToList(), values.Take(i + 1).ToList());
+            }
+            catch (Exception e) when (e is FormatException or InvalidCastException or OverflowException)
+            {
+                // A value of an earlier column that is no value of it: no row has it, as below.
+                return new List<(byte[] From, byte[]? Before)>();
+            }
             if (cutAt is not null || i == 0) return cutAt;
             columns.RemoveRange(i, columns.Count - i);
             values.RemoveRange(i, values.Count - i);
