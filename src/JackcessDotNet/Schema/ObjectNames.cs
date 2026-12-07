@@ -359,7 +359,7 @@ internal sealed class ObjectNames
         /// <summary>
         /// <paramref name="name"/> in upper case as DAO's TableDefs compares an Access 97 file's table names, the same on
         /// every target (#176, tools/access97-name-lookup.ps1): each character of the scripts Windows' code pages have
-        /// (Folds) as invariant upper case has it where that upper case's lower case is the character again, and
+        /// (UpperCases) as invariant upper case has it where that upper case's lower case is the character again, and
         /// otherwise as it is; the final sigma ς is Σ, and ƒ
         /// stays ƒ. So the micro sign µ, the dotless ı, ſ, ϐ, ϖ, U+1FBE, U+0345 and U+1C80, whose upper cases are the
         /// upper cases of other letters, stay as they are, as DAO took none of them as one with those letters - not µ
@@ -376,25 +376,92 @@ internal sealed class ObjectNames
                 {
                     '\u03C2' => '\u03A3',
                     '\u0192' => name[i],
-                    var c    => Folds(c) && char.ToUpperInvariant(c) is var up && char.ToLowerInvariant(up) == c ? up : c,
+                    var c    => UpperCases.TryGetValue(c, out char up) ? up : c,
                 };
             return new string(upper);
         }
 
-        // The characters whose upper case is taken: those of the scripts Windows' code pages have letters of - Latin to
-        // U+024F, Greek and Cyrillic to U+04FF, the Roman numerals, the circled and the full-width letters - but for
-        // the three there (U+023F, U+0240, U+03F3) whose upper case .NET has and .NET Framework has not, so that the
-        // upper case is one string on every target. A character of no code page whose upper case is a letter of one
-        // stays as it is, as DAO did not take it as that letter (U+1C80, U+1FBE, U+0345).
-        private static bool Folds(char c) => c switch
+        // The upper cases taken, as runs of (first, last, step, what is added): each character of the scripts Windows'
+        // code pages have letters of - Latin to U+024F, Greek and Cyrillic to U+04FF, the Roman numerals, the circled and
+        // the full-width letters - with its invariant upper case, where that upper case's lower case is the character
+        // again, but for U+023F, U+0240 and U+03F3, whose upper case .NET has and .NET Framework has not. They are
+        // written out, not asked of the runtime, whose upper cases differ between .NET and .NET Framework and between
+        // Windows and other systems; a test pins a hash of the whole. A character of no code page whose upper case is a
+        // letter of one is not among them (U+1C80, U+1FBE, U+0345), as DAO did not take it as that letter.
+        private static readonly Dictionary<char, char> UpperCases = MakeUpperCases(new (int First, int Last, int Step, int Add)[]
         {
-            <= '\u024F'                  => c is not ('\u023F' or '\u0240'),
-            >= '\u0370' and <= '\u04FF' => c != '\u03F3',
-            >= '\u2160' and <= '\u217F' => true,
-            >= '\u24B6' and <= '\u24E9' => true,
-            >= '\uFF21' and <= '\uFF5A' => true,
-            _                              => false,
-        };
+            (0x0061, 0x007A, 1, -32),
+            (0x00E0, 0x00F6, 1, -32),
+            (0x00F8, 0x00FE, 1, -32),
+            (0x00FF, 0x00FF, 1, 121),
+            (0x0101, 0x012F, 2, -1),
+            (0x0133, 0x0137, 2, -1),
+            (0x013A, 0x0148, 2, -1),
+            (0x014B, 0x0177, 2, -1),
+            (0x017A, 0x017E, 2, -1),
+            (0x0180, 0x0180, 1, 195),
+            (0x0183, 0x0185, 2, -1),
+            (0x0188, 0x0188, 1, -1),
+            (0x018C, 0x018C, 1, -1),
+            (0x0195, 0x0195, 1, 97),
+            (0x0199, 0x0199, 1, -1),
+            (0x019A, 0x019A, 1, 163),
+            (0x019E, 0x019E, 1, 130),
+            (0x01A1, 0x01A5, 2, -1),
+            (0x01A8, 0x01A8, 1, -1),
+            (0x01AD, 0x01AD, 1, -1),
+            (0x01B0, 0x01B0, 1, -1),
+            (0x01B4, 0x01B6, 2, -1),
+            (0x01B9, 0x01B9, 1, -1),
+            (0x01BD, 0x01BD, 1, -1),
+            (0x01BF, 0x01BF, 1, 56),
+            (0x01C6, 0x01C6, 1, -2),
+            (0x01C9, 0x01C9, 1, -2),
+            (0x01CC, 0x01CC, 1, -2),
+            (0x01CE, 0x01DC, 2, -1),
+            (0x01DD, 0x01DD, 1, -79),
+            (0x01DF, 0x01EF, 2, -1),
+            (0x01F3, 0x01F3, 1, -2),
+            (0x01F5, 0x01F5, 1, -1),
+            (0x01F9, 0x021F, 2, -1),
+            (0x0223, 0x0233, 2, -1),
+            (0x023C, 0x023C, 1, -1),
+            (0x0242, 0x0242, 1, -1),
+            (0x0247, 0x024F, 2, -1),
+            (0x0371, 0x0373, 2, -1),
+            (0x0377, 0x0377, 1, -1),
+            (0x037B, 0x037D, 1, 130),
+            (0x03AC, 0x03AC, 1, -38),
+            (0x03AD, 0x03AF, 1, -37),
+            (0x03B1, 0x03C1, 1, -32),
+            (0x03C2, 0x03C2, 1, -31),
+            (0x03C3, 0x03CB, 1, -32),
+            (0x03CC, 0x03CC, 1, -64),
+            (0x03CD, 0x03CE, 1, -63),
+            (0x03D7, 0x03D7, 1, -8),
+            (0x03D9, 0x03EF, 2, -1),
+            (0x03F2, 0x03F2, 1, 7),
+            (0x03F8, 0x03F8, 1, -1),
+            (0x03FB, 0x03FB, 1, -1),
+            (0x0430, 0x044F, 1, -32),
+            (0x0450, 0x045F, 1, -80),
+            (0x0461, 0x0481, 2, -1),
+            (0x048B, 0x04BF, 2, -1),
+            (0x04C2, 0x04CE, 2, -1),
+            (0x04CF, 0x04CF, 1, -15),
+            (0x04D1, 0x04FF, 2, -1),
+            (0x2170, 0x217F, 1, -16),
+            (0x24D0, 0x24E9, 1, -26),
+            (0xFF41, 0xFF5A, 1, -32),
+        });
+
+        private static Dictionary<char, char> MakeUpperCases((int First, int Last, int Step, int Add)[] runs)
+        {
+            var upper = new Dictionary<char, char>();
+            foreach (var (first, last, step, add) in runs)
+                for (int c = first; c <= last; c += step) upper[(char)c] = (char)(c + add);
+            return upper;
+        }
 
         /// <summary>Whether this name's first reading has <paramref name="other"/>'s index key: a name the catalog's index takes as the same.</summary>
         internal bool HasIndexKeyOf(NameKey other)
