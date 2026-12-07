@@ -496,24 +496,81 @@ public sealed class StableRowTests : IDisposable
     }
 
     /// <summary>
+    /// An index cursor, through an ascending and a descending index, finds the rows a table cursor finds, each once,
+    /// for values made at random of pieces that try the lookup through an index (#179): letters of either case, ß and
+    /// ss, a soft hyphen and an emoji (keys of nothing in one order or the other), U+0218, a combining accent, a dash, a
+    /// control character, and the nine characters of General whose inline codes hold the end marker's byte, in values
+    /// of lengths about 0, 85, 128 and 255, asked as they are, in upper case, and as they come.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SortOrders))]
+    public void An_index_cursor_finds_the_rows_a_table_cursor_finds_of_text_made_at_random(FileFormat format)
+    {
+        string[] pieces =
+        {
+            "a", "A", "b", "ss", "SS", "\u00DF", " ", "\u00AD", "\U0001F600", "\u0218", "\u0301", "x", "-", "\u2013", "\u0001",
+            "\u0385", "\u0D57", "\u10D0", "\u1B3B", "\uFC25", "\uFC33", "\uFCC2", "\uFD3C", "\uFD3D",
+        };
+        int[] lengths = { 0, 1, 2, 3, 5, 84, 85, 86, 127, 128, 254, 255, 256, 300 };
+        var random = new Random(179);
+        string Made()
+        {
+            int length = lengths[random.Next(lengths.Length)];
+            var text = new System.Text.StringBuilder();
+            while (text.Length < length) text.Append(pieces[random.Next(pieces.Length)]);
+            return text.ToString();
+        }
+
+        using var db = Database.Create(_path, format);
+        var byAscending = new IndexDefinition("Up", "Note");
+        var byDescending = new IndexDefinition("Down", "Note") { DescendingColumns = { "Note" } };
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Note", DataType.Memo) },
+            new[] { "Id" }, new[] { byAscending, byDescending });
+        var held = Enumerable.Range(0, 120).Select(_ => Made()).ToList();
+        for (int i = 0; i < held.Count; i++) table.Insert(new Row { ["Id"] = i, ["Note"] = held[i] });
+
+        var asked = Enumerable.Range(0, 120).Select(_ => Made())
+            .Concat(held.Take(60)).Concat(held.Skip(60).Select(v => v.ToUpperInvariant())).ToList();
+        foreach (string value in asked)
+        {
+            var byScan = AllFound(table.CreateCursor(), "Note", value);
+            foreach (string index in new[] { "Up", "Down" })
+            {
+                var cursor = table.CreateIndexCursor(index);
+                var byIndex = new List<int>();
+                for (var found = cursor.FindRow("Note", value); found is not null; found = cursor.FindNextRow("Note", value))
+                    byIndex.Add((int)found["Id"]!);
+                byIndex.Sort();
+                Assert.True(byScan.SequenceEqual(byIndex), $"{value.Length} characters through {index}: {string.Join(",", byIndex)}, by a table cursor {string.Join(",", byScan)}");
+                Assert.True(byScan.SequenceEqual(table.CreateIndexCursor(index).FindRowsByKey(value).Select(r => (int)r["Id"]!).OrderBy(i => i)),
+                    $"{value.Length} characters through {index}'s key");
+            }
+        }
+    }
+
+    /// <summary>
     /// A Memo value looked for through its index is looked for in the parts of the index that can hold it, and not in
-    /// all of it: a lookup of a value of 100 characters among 2,000 rows of such values reads a few pages of a table
-    /// that has hundreds (#179).
+    /// all of it: a lookup of a value of 100 characters, or of 7, among 2,000 rows of such values reads a few pages of a
+    /// table that has hundreds, through an ascending index and a descending one (#179).
     /// </summary>
     [Fact]
     public void A_Memo_value_is_looked_for_in_a_few_pages_of_its_index()
     {
         using var db = Database.Create(_path, FileFormat.Access2000);
         var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Note", DataType.Memo) },
-            new[] { "Id" }, new[] { new IndexDefinition("ByNote", "Note") });
-        string Value(int i) => new string('m', 95) + i.ToString("D5", System.Globalization.CultureInfo.InvariantCulture);
+            new[] { "Id" }, new[] { new IndexDefinition("Up", "Note"), new IndexDefinition("Down", "Note") { DescendingColumns = { "Note" } } });
+        string Value(int i) => (i % 2 == 0 ? new string('m', 95) + "v" : "v") + i.ToString("D5", System.Globalization.CultureInfo.InvariantCulture);
         table.InsertRange(Enumerable.Range(0, 2000).Select(i => new Row { ["Id"] = i, ["Note"] = Value(i) }));
 
-        var cursor = table.CreateIndexCursor("ByNote");
-        long before = db.File.ReadCount;
-        Assert.Equal(1234, cursor.FindRow("Note", Value(1234))!["Id"]);
-        long read = db.File.ReadCount - before;
-        Assert.True(read < 40, $"{read} pages read to find a row of 2,000 through its index");
+        foreach (string index in new[] { "Up", "Down" })
+            foreach (int id in new[] { 1234, 1235 })
+            {
+                var cursor = table.CreateIndexCursor(index);
+                long before = db.File.ReadCount;
+                Assert.Equal(id, cursor.FindRow("Note", Value(id))!["Id"]);
+                long read = db.File.ReadCount - before;
+                Assert.True(read < 40, $"{read} pages read to find a row of 2,000 through {index}");
+            }
     }
 
     /// <summary>

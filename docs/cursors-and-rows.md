@@ -171,9 +171,14 @@ for a Text value of 255 characters or fewer looks under its key. Asked for a lon
 value, it looks under each key a row one with it can have: a row's entry holds the key of its first 255
 characters, which begins with some of the first inline codes of the row's whole key - the codes of its
 characters, before the key's first end marker - and then that marker, so the cursor looks under each beginning of
-the value's inline codes followed by the marker, one short search each, and compares each row it finds whole. A
-row whose first 255 characters are all ones the key leaves out (emoji in General - Legacy, soft hyphens in General)
-has an entry of the marker alone, and is among them. Every way of asking in both orders tells apart the
+the value's inline codes followed by the marker, one short search each, and compares each row it finds whole, in
+an ascending index or a descending one. A row whose first 255 characters are all ones the key leaves out (emoji in
+General - Legacy, soft hyphens in General) has an entry of the marker alone, and is among them - and so is every
+zero-length value, which nothing in its entry tells from such a row. So what a Memo lookup reads grows with the rows
+whose value is a beginning of the one asked: among 20,000 rows of which half are zero-length and a quarter `ab`, a
+lookup of `abcde` read 428 pages, where a Text column's lookup reads two or three. A lookup through an index on a
+Text column of a value of 255 characters or fewer looks under its own key alone, as before. An index in an Access 97
+file, and a value whose key is not made, are not searched so: the cursor reads every entry of the index. Every way of asking in both orders tells apart the
 characters Access 97's keys take as one ([#182]): U+0001 and U+0002, a line break of CR LF and of CR CR, a hyphen
 and a dash.
 

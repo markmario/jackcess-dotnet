@@ -32,11 +32,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   255 characters and differs after them, nor a Text(255) row by a value of more than 255 characters, unless all that
   is past the 255th character is spaces or the two key alike (`ß` is `ss`). So `FindRow` and `FindRowByKey` can
   return another row than 2.0.0 did, or none. An index cursor finds the rows a table cursor finds: asked for a Memo
-  value, or a Text value of more than 255 characters, it looks under each key a row one with it can have, one
-  short search for each of the value's first inline codes. Measured with ACE 16, whose `=` on a column without an
-  index and DAO's Seek on a Text column's index answer so, in General and General - Legacy, for the values measured
-  (`tools/ace-long-text-equality.ps1`). ACE's Seek on a Memo's index and its `=` on an indexed column answer
-  otherwise, and are not followed
+  value, or a Text value of more than 255 characters, it looks under each key a row one with it can have - one short
+  search for each of the value's first inline codes, ascending or descending - and reads every row there: every row
+  whose value is a beginning of the one asked, zero-length values above all (among 20,000 rows, half of them
+  zero-length, a lookup of `abcde` read 428 pages). A Text column's lookup of 255 characters or fewer is as it was.
+  Measured with ACE 16, whose `=` on a column without an index and DAO's Seek on a Text column's index answer so, in
+  General and General - Legacy, for the values measured (`tools/ace-long-text-equality.ps1`). ACE's Seek on a Memo's
+  index and its `=` on an indexed column answer otherwise, and are not followed
   ([Differences](docs/differences.md#where-this-library-and-java-jackcess-differ)).
 
 ## [2.0.0]

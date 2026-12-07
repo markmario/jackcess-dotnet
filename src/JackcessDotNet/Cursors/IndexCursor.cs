@@ -1124,12 +1124,6 @@ public sealed class IndexCursor : Cursor
     }
 
     /// <summary>
-    /// The longest key of the index's first <paramref name="columns"/> columns that every entry of a row with
-    /// those values begins with. An entry longer than it holds is cut, and its last two bytes are a digest
-    /// (<see cref="IndexKeys.Truncate"/>): a key of some of the columns that reaches them is not what the cut
-    /// entry of the whole row has there.
-    /// </summary>
-    /// <summary>
     /// The parts of the index that hold every row whose value in the last of <paramref name="columns"/> - a text
     /// column - is one with the last of <paramref name="values"/>, and whose earlier columns' values are the others,
     /// when the value asked's own key does not find them all (#179): a row is the value asked when their whole keys
@@ -1137,15 +1131,26 @@ public sealed class IndexCursor : Cursor
     /// begin with those of any text it begins with (<see cref="TextIndexCodes.WholeInline"/>), so such a row's entry
     /// is the earlier columns' key, the column's flag, some of the first bytes of the value asked's inline codes and
     /// then the end marker - for each such number of bytes, one part - or, where that is longer than an entry holds,
-    /// begins with the first bytes an entry holds of those: one part more. Each row in them is compared whole.
-    /// Null where that cannot be said: a descending column, Access 97's order, a value whose key is not made, or
-    /// earlier columns whose key is not.
+    /// begins with the first bytes an entry holds of those: one part more. In a descending column those bytes are
+    /// flipped, the end marker with them. Each row in them is compared whole. This assumes that two values whose
+    /// whole keys are one have the same inline codes: the inline codes of a few characters of General hold the end
+    /// marker's byte (U+0385, U+0D57, U+10D0 and others), so the inline codes cannot be read back from a key at its
+    /// first end marker, but they are made here from the value, and no two values were found with one whole key and
+    /// two runs of inline codes.
+    /// <para>
+    /// What it costs: a short search for each part, and every row of every part read and compared - the rows whose
+    /// value's inline codes are a beginning of the value asked's, among them every zero-length value, whose entry is
+    /// the flag and the end marker alone, as is the entry of a row whose first 255 characters the key leaves out
+    /// entirely. Nothing in an entry tells such a row from a shorter one. Null where none of this can be said:
+    /// Access 97's order, a value whose key is not made, or earlier columns whose key is not.
+    /// </para>
     /// </summary>
     private static List<(byte[] From, byte[]? Before)>? TextPartsFor(List<IndexColumn> columns, List<object?> values)
     {
         int last = columns.Count - 1;
         var column = columns[last].Column;
-        if (!columns[last].IsAscending || TextIndexCodes.For(column.SortOrder) is not { IsAccess97: false } codes) return null;
+        bool ascending = columns[last].IsAscending;
+        if (TextIndexCodes.For(column.SortOrder) is not { IsAccess97: false } codes) return null;
         if (codes.WholeInline(RowValues.TextOf(values[last]!)) is not { } inline) return null;
         byte[] earlier = Array.Empty<byte>();
         if (last > 0)
@@ -1155,11 +1160,13 @@ public sealed class IndexCursor : Cursor
             if (!IndexKeys.CanSearch(leading, given)) return null;
             earlier = IndexKeys.EncodeWhole(leading, given);
         }
-        byte flag = IndexKeys.EncodeText(codes, ascending: true, string.Empty)[0];
+        byte flag = IndexKeys.EncodeText(codes, ascending, string.Empty)[0];
+        byte end = ascending ? TextIndexCodes.EndOfInline : unchecked((byte)~TextIndexCodes.EndOfInline);
         var whole = new byte[earlier.Length + 1 + inline.Length];
         earlier.CopyTo(whole, 0);
         whole[earlier.Length] = flag;
-        inline.CopyTo(whole, earlier.Length + 1);
+        for (int i = 0; i < inline.Length; i++)
+            whole[earlier.Length + 1 + i] = ascending ? inline[i] : (byte)~inline[i];
 
         const int held = IndexKeys.MaxKeyLength - 2;   // an entry cut there ends in a digest of the rest
         var parts = new List<(byte[] From, byte[]? Before)>();
@@ -1167,7 +1174,7 @@ public sealed class IndexCursor : Cursor
         {
             var from = new byte[length + 1];
             Array.Copy(whole, from, length);
-            from[length] = TextIndexCodes.EndOfInline;
+            from[length] = end;
             parts.Add((from, IndexEntryWalker.AfterAllBeginningWith(from)));
         }
         if (whole.Length + 1 > held)
@@ -1179,6 +1186,12 @@ public sealed class IndexCursor : Cursor
         return parts;
     }
 
+    /// <summary>
+    /// The longest key of the index's first <paramref name="columns"/> columns that every entry of a row with
+    /// those values begins with. An entry longer than it holds is cut, and its last two bytes are a digest
+    /// (<see cref="IndexKeys.Truncate"/>): a key of some of the columns that reaches them is not what the cut
+    /// entry of the whole row has there.
+    /// </summary>
     private int LongestKeyOf(int columns)
         => columns < _index.Columns.Count ? IndexKeys.MaxKeyLength - 2 : IndexKeys.MaxKeyLength;
 
