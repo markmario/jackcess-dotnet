@@ -175,9 +175,13 @@ keys the bytes of 1251 with the codes they have in 1252, where Ч and ч are × 
 12, through DAO's Seek and an `=` on an indexed column (`tools/access97-text-equality.ps1`). A cursor over the table
 finds the same rows, where Jet's `=` on a column with no index answers otherwise: there, a dash, a quote, a tab or a
 line break is only itself, and in 1251 a letter is one with its other case, `'чай'` with `'Чай'`. A value longer
-than the column holds, in bytes of the code page, finds nothing, as Jet's Seek refuses one. In a Memo
-column, whose equality was not measured, and for a value with a character the code page has not, text is equal when
-it is the same text.
+than the column holds is compared as any other ([#180]): `'PAD   '` finds a Text(5) column's `'pad'` and `'SSA'` a
+Text(2) column's `'ßa'`, as Jet 4.0 and ACE 12 find them by Seek and by `=`. As in later formats, the whole value is
+compared past 255 characters, as ACE 12's Seek compares it: a 255-character value is found by itself with spaces
+after it, and not by itself and `'zzz'`. Jet 4.0's Seek refuses a value of more than 255 characters - characters,
+not bytes, in code page 932 too - and the `=` on an indexed column compares the first 255 only, in both engines
+([Differences](differences.md#where-this-library-and-java-jackcess-differ)). In a Memo column, whose equality was
+not measured, and for a value with a character the code page has not, text is equal when it is the same text.
 
 ### Numbers
 
@@ -313,3 +317,4 @@ where Jackcess finds one.
 [#143]: https://github.com/markmario/jackcess-dotnet/issues/143
 [#167]: https://github.com/markmario/jackcess-dotnet/issues/167
 [#179]: https://github.com/markmario/jackcess-dotnet/issues/179
+[#180]: https://github.com/markmario/jackcess-dotnet/issues/180

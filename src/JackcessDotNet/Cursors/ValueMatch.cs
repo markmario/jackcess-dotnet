@@ -100,19 +100,18 @@ internal static class ValueMatch
     /// on a column without an index answers in General and General - Legacy, and DAO's Seek on a Text column's index
     /// (tools/ace-long-text-equality.ps1, #179): a value that is a row's in its first 255 characters and differs after
     /// them is not that row's, where ACE's Seek on a Memo's index and its <c>=</c> on an indexed column answer
-    /// otherwise (docs/cursors-and-rows.md#text). In an
-    /// Access 97 file that is so for a Text column, as Jet's index takes its values (#167): measured with Jet 4.0 and
-    /// ACE 12 in code pages 1252 and 1251 (tools/access97-text-equality.ps1), where Jet's <c>=</c> without an index
-    /// compares otherwise. A value longer than such a column holds - in bytes of the file's code page - is no value of
-    /// it: a key is made of a value's first 255 characters only, and Jet's Seek refuses a longer one. A Memo column of
-    /// such a file, whose equality was not measured, and text whose key is not made, is equal when it is the same text.
+    /// otherwise (docs/cursors-and-rows.md#text). In an Access 97 file that is so for a Text column, as Jet's index
+    /// takes its values (#167), with the keys of Access 97's General order in the file's code page: measured with Jet
+    /// 4.0 and ACE 12 in code pages 1252, 1251 and 932 (tools/access97-text-equality.ps1), where Jet's <c>=</c> without
+    /// an index compares otherwise. A value longer than its column holds is compared as any other (#180): 'pad' and
+    /// three spaces is a Text(5) column's 'pad', and 'ssa' a Text(2) column's 'ßa', for Seek and both forms of
+    /// <c>=</c> in both engines. Past 255 characters - the limit in code page 932 too, not 255 bytes - ACE 12's Seek
+    /// compares the whole value, as here, where Jet 4.0's refuses the value. A Memo column of such a file, whose
+    /// equality was not measured, and text whose key is not made, is equal when it is the same text.
     /// </summary>
     private static bool SameText(Column column, string stored, string asked)
     {
         bool access97 = column.SortOrder.IsAccess97General;
-        if (access97 && column.DataType == DataType.Text
-            && TextIndexCodes.For(column.SortOrder) is { } inCodePage && inCodePage.ByteCount(asked) > column.LengthInBytes)
-            return false;
         if ((column.DataType == DataType.Text || !access97)
             && TextIndexCodes.For(column.SortOrder) is { } codes && codes.WholeKey(stored) is { } held && codes.WholeKey(asked) is { } wanted)
             return held.AsSpan().SequenceEqual(wanted);

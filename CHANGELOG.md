@@ -19,10 +19,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `FindRowByKey` and `FindRowsByKey` find `ABC` by `abc`, `a-b` by `a–b`, `strasse` by `straße` and, with code page
   1251, `Москва` by `МОСКВА`, where they found only the same text. So `FindRow` and `FindRowByKey` can return
   another row than 2.0.0 did: the first row with the key of the text asked for, which may hold another case or form
-  of it. Measured with Jet 4.0 and ACE 12 through DAO's Seek and an `=` on an indexed column, in code pages 1252 and
-  1251 (`tools/access97-text-equality.ps1`). A table cursor finds the same rows, where Jet's `=` on a column with no
-  index compares otherwise. A value longer than the column holds finds nothing, as before and as Jet's Seek refuses
-  one. A Memo column is matched as the same text, as before.
+  of it. Measured with Jet 4.0 and ACE 12 through DAO's Seek and an `=` on an indexed column, in code pages 1252,
+  1251 and 932 (`tools/access97-text-equality.ps1`). A table cursor finds the same rows, where Jet's `=` on a column
+  with no index compares otherwise. A value longer than the column holds is compared by its key as any other
+  (#180): `PAD` and three spaces finds a Text(5) column's `pad`, and `SSA` a Text(2) column's `ßa`, as Jet 4.0 and
+  ACE 12 find them. Past 255 characters the whole value is compared, as ACE 12's Seek compares it, where Jet 4.0's
+  Seek refuses the value. A Memo column is matched as the same text, as before.
 - **A lookup compares the whole of a long text value** (#179), where it compared the keys of its first 255
   characters only, which is all an index key holds. In an Access 2000 or later file, `Cursor.FindRow` and an index
   cursor's `FindRowByKey` and `FindRowsByKey` do not find a Memo row whose value is the one asked for in its first

@@ -784,17 +784,22 @@ public sealed class Access97ReadTests
 
     /// <summary>
     /// Two values of an Access 97 Text column are one when their keys in Access 97's General order are one, as Jet's
-    /// index takes them (#167). Assets/access97-cp1252-equality.mdb and access97-cp1251-equality.mdb were made by Jet 4.0
-    /// with those code pages, and each .tsv beside them is which rows DAO's Seek, and an <c>=</c> on the indexed column,
-    /// found for a value, with Jet 4.0 and ACE 12 (tools/access97-text-equality.ps1): letters of either case, ß and ss,
-    /// Æ and AE, ² and 2, a hyphen and a dash, ' and ’, a tab and a space, CR and LF, and trailing spaces, one; é and e,
-    /// and with 1251 ч and Ч, two. Every one of them an index cursor finds, and a table cursor too, on the indexed column
-    /// and on the same values in a column without an index: where Jet's <c>=</c> answers otherwise without an index,
-    /// this library gives the index's answer.
+    /// index takes them (#167). Assets/access97-cp1252-equality.mdb, access97-cp1251-equality.mdb and
+    /// access97-cp932-equality.mdb were made by Jet 4.0 with those code pages, and each .tsv beside them is which rows
+    /// DAO's Seek, an <c>=</c> on the indexed column and one on a column without an index found for a value, with Jet
+    /// 4.0 and ACE 12 (tools/access97-text-equality.ps1): letters of either case, ß and ss, Æ and AE, ² and 2, a hyphen
+    /// and a dash, ' and ’, a tab and a space, CR and LF, and trailing spaces, one; é and e, and with 1251 ч and Ч, two.
+    /// A value longer than its column is compared as any other (#180): in the Text(5) and Text(2) columns of table S,
+    /// 'pad' and three spaces is 'pad' and 'ssa' is 'ßa'; past 255 characters, which Jet 4.0's Seek refuses, ACE 12's
+    /// compares the whole value. Every row Seek finds first an index cursor finds, and a table cursor too, on the
+    /// indexed column and on the same values in a column without an index, with the rest of the rows of that key:
+    /// those the <c>=</c> on the indexed column finds, or where that answers otherwise than Seek - for a value of more
+    /// than 255 characters, or of 255 bytes in code page 932 - those the <c>=</c> without an index finds.
     /// </summary>
     [Theory]
-    [InlineData("cp1252", 1252, 116)]
+    [InlineData("cp1252", 1252, 160)]
     [InlineData("cp1251", 1251, 34)]
+    [InlineData("cp932", 932, 32)]
     public void A_lookup_in_an_Access_97_file_finds_the_rows_Jets_index_finds(string fixture, int codePage, int looked)
     {
         var lines = File.ReadAllLines(Asset($"access97-{fixture}-equality.tsv"), System.Text.Encoding.UTF8)
@@ -803,27 +808,38 @@ public sealed class Access97ReadTests
             .ToList();
         using var db = Database.Open(Asset($"access97-{fixture}-equality.mdb"),
                                      new DatabaseOpenOptions { Access97CodePage = codePage == 1252 ? null : codePage });
-        var table = db.GetTable("T");
         Assert.Equal(lines.Where(line => line[0] == "DAO.DBEngine.36" && line[1] == "row").Select(line => line[2] + "=" + Unescape(line[3])),
-                     table.Rows.Select(row => Convert.ToInt32(row["Id"]) + "=" + (string)row["Keyed"]!));
+                     db.GetTable("T").Rows.Select(row => Convert.ToInt32(row["Id"]) + "=" + (string)row["Keyed"]!));
 
         int lookups = 0;
-        foreach (var line in lines.Where(line => line[1] == "indexed"))
+        foreach (var line in lines.Where(line => line[1].StartsWith("indexed", StringComparison.Ordinal)))
         {
+            // "indexed" asks T's Text(255) columns; "indexed5" and "indexed2" asks S's Text(5) and Text(2).
+            string size = line[1].Substring("indexed".Length);
+            var table = db.GetTable(size.Length == 0 ? "T" : "S");
             string asked = Unescape(line[2]);
-            string expected = line[3];
-            string sought = lines.Single(seek => seek[0] == line[0] && seek[1] == "seek" && seek[2] == line[2])[3];
-            Assert.Equal(sought, expected == "-" ? "-" : expected.Split(',')[0]);
+            string Found(string kind) => lines.Single(other => other[0] == line[0] && other[1] == kind + size && other[2] == line[2])[3];
+            string sought = Found("seek");
+            if (sought.StartsWith("error: ", StringComparison.Ordinal))
+            {
+                // Jet 4.0's Seek refuses a value of more than 255 characters, which ACE 12's answers.
+                Assert.True(line[0] == "DAO.DBEngine.36" && asked.Length > 255, $"'{line[2]}': {line[0]}'s Seek failed: {sought}");
+                continue;
+            }
+            string expected = sought == First(line[3]) ? line[3] : Found("scan");
+            Assert.Equal(sought, First(expected));
 
-            Assert.True(expected == Ids(table.CreateIndexCursor("ByKeyed").FindRowsByKey(asked)), $"'{line[2]}' through the index: {line[0]} found {expected}.");
-            foreach (string column in new[] { "Keyed", "Plain" })
+            Assert.True(expected == Ids(table.CreateIndexCursor("ByKeyed" + size).FindRowsByKey(asked)), $"'{line[2]}' through the index: {line[0]} found {expected}.");
+            foreach (string column in new[] { "Keyed" + size, "Plain" + size })
             {
                 var cursor = table.CreateCursor();
-                Assert.True(expected == Ids(All(cursor, column, asked)), $"'{line[2]}' in {column} by a table cursor: {line[0]} found {expected} through the index.");
+                Assert.True(expected == Ids(All(cursor, column, asked)), $"'{line[2]}' in {column} by a table cursor: {line[0]} found {expected}.");
             }
             lookups++;
         }
         Assert.Equal(looked, lookups);
+
+        static string First(string ids) => ids.Split(',')[0];
 
         static string Ids(IEnumerable<Row> rows)
         {
@@ -839,25 +855,45 @@ public sealed class Access97ReadTests
     }
 
     /// <summary>
-    /// A value longer than an Access 97 Text column holds is no value of it, and finds nothing through an index cursor
-    /// or a table cursor, though the key of its first 255 characters is a row's: Jet's Seek refused such a value ("A
-    /// value being searched or sorted on is too long", tools/access97-text-equality.ps1). Row 16 of the fixture is 255
-    /// characters, as many as its columns hold.
+    /// A value longer than an Access 97 Text column holds is compared by its key as any other (#180): Jet 4.0 and ACE
+    /// 12 found the Text(5) column's 'pad' by 'PAD' and three spaces, and the Text(2) column's 'ßa' by 'SSA', through
+    /// Seek and both forms of <c>=</c>; and ACE 12's Seek found row 16 of table T, 254 of A then x, by that value and
+    /// three spaces, and nothing by it and 'zzz' (tools/access97-text-equality.ps1).
     /// </summary>
     [Fact]
-    public void A_value_longer_than_an_Access_97_Text_column_holds_finds_nothing()
+    public void A_value_longer_than_an_Access_97_Text_column_holds_is_found_by_its_key()
     {
         using var db = Database.Open(Asset("access97-cp1252-equality.mdb"));
+        var shortColumns = db.GetTable("S");
+        foreach (var (size, asked, id) in new[] { ("5", "PAD   ", 1), ("2", "SSA", 3), ("2", "aeb", 4) })
+        {
+            Assert.Equal(id, Convert.ToInt32(Assert.Single(shortColumns.CreateIndexCursor("ByKeyed" + size).FindRowsByKey(asked))["Id"]));
+            Assert.Equal(id, Convert.ToInt32(shortColumns.CreateCursor().FindRow("Plain" + size, asked)!["Id"]));
+        }
+
         var table = db.GetTable("T");
         string stored = new string('A', 254) + "x";
-        Assert.Equal(16, Convert.ToInt32(Assert.Single(table.CreateIndexCursor("ByKeyed").FindRowsByKey(stored))["Id"]));
+        Assert.Equal(16, Convert.ToInt32(Assert.Single(table.CreateIndexCursor("ByKeyed").FindRowsByKey(stored + "   "))["Id"]));
+        Assert.Equal(16, Convert.ToInt32(table.CreateCursor().FindRow("Plain", stored + "   ")!["Id"]));
+        Assert.Empty(table.CreateIndexCursor("ByKeyed").FindRowsByKey(stored + "zzz"));
+        Assert.Null(table.CreateCursor().FindRow("Plain", stored + "zzz"));
+    }
 
-        foreach (string asked in new[] { stored + "zzz", stored + "x", stored.ToLowerInvariant() + "Y" })
-        {
-            Assert.Empty(table.CreateIndexCursor("ByKeyed").FindRowsByKey(asked));
-            Assert.Null(table.CreateCursor().FindRow("Keyed", asked));
-            Assert.Null(table.CreateCursor().FindRow("Plain", asked));
-        }
+    /// <summary>
+    /// A value of an Access 97 file read in code page 932 that ends in a lead byte with no byte after it - here, the
+    /// 'abcdé' of a Text(5) column of a file made with 1252, whose é is such a byte in 932 - reads with ・ (U+30FB) in
+    /// place of that byte, which is two bytes in 932, and is still found by the text it reads as (#180).
+    /// </summary>
+    [Fact]
+    public void A_value_that_ends_in_a_lone_lead_byte_is_found_by_what_it_reads_as()
+    {
+        using var db = Database.Open(Asset("access97-cp1252-equality.mdb"), new DatabaseOpenOptions { Access97CodePage = 932 });
+        var table = db.GetTable("S");
+        string read = (string)table.Rows.Single(row => Convert.ToInt32(row["Id"]) == 5)["Keyed5"]!;
+        Assert.Equal("abcd・", read);
+        Assert.Equal(5, Convert.ToInt32(table.CreateCursor().FindRow("Keyed5", read)!["Id"]));
+        Assert.Equal(5, Convert.ToInt32(table.CreateCursor().FindRow("Plain5", read)!["Id"]));
+        Assert.Equal(5, Convert.ToInt32(table.CreateIndexCursor("ByKeyed5").FindRow("Keyed5", read)!["Id"]));
     }
 
     /// <summary>
