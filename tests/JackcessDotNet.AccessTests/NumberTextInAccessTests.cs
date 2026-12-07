@@ -79,6 +79,9 @@ namespace JackcessDotNet.AccessTests
             var random = new Random(124);
             int picks = Sweeps.Full ? 120 : 16;
             var texts = new List<string> { "-8.5635493928557935E15", "-0", "1.7976931348623158E+308", "3.40282356779733661637539395458142568448E+38" };
+            // Forms Access reads that the runtime does not (#138): an exponent written with d, and white space such as
+            // a no-break space around the number; and an exponent past what Access reads, which both refuse.
+            texts.AddRange(new[] { "1.5d3", "-2.5D-3", (char)0xA0 + "1.5", "1.5" + (char)0x3000, "1e-1073741820" });
             for (int i = 0; i < picks; i++)
             {
                 // A double of any range, subnormal ones among them, but none of the two ranges where ACE was found to
@@ -231,7 +234,7 @@ namespace JackcessDotNet.AccessTests
                 for (int id = 0; id < values.Count; id++)
                 {
                     try { table.Insert(new Row { ["Id"] = id, [values[id].Column] = values[id].Value }); }
-                    catch (OverflowException) { refusedByEngine.Add(id); }
+                    catch (Exception e) when (e is OverflowException or FormatException) { refusedByEngine.Add(id); }
                 }
             }
             Execute(path, "CREATE TABLE A (Id LONG CONSTRAINT pkA PRIMARY KEY, D FLOAT, S REAL, T TEXT(255))",
@@ -319,6 +322,122 @@ namespace JackcessDotNet.AccessTests
                 Assert.Skip("Everything but one comparison ran. What " + ThisAce + " stores for text in a Double or a Single, and "
                     + "writes for a number as text, has not been measured, so its values were not compared with the engine's ("
                     + differed + " differed); 64-bit ACE 16, 32-bit ACE 12 and 32-bit ACE 16.0.5011.1000 have been.");
+        }
+
+        // What each row of the table holds in L, C and M, by Id, as numbers in the invariant culture.
+        private static Dictionary<int, string> WholeAndDecimal(string path, string table)
+            => AceRows(path, "SELECT Id, L, C, M FROM [" + table + "]").ToDictionary(
+                r => Convert.ToInt32(r["Id"]),
+                r => string.Join(" ", new[] { "L", "C", "M" }.Select(c => r[c] is DBNull || r[c] == null ? "null" : Convert.ToDecimal(r[c]).ToString(Invariant))));
+
+        /// <summary>
+        /// Text in the forms Access reads that .NET does not - an exponent written with d, white space such as a
+        /// no-break space around the number - and text Access refuses - a zero past the column, an exponent past what
+        /// it reads - for a Long Integer, a Currency and a Decimal column (#138): the engine stores what ACE stores for
+        /// the same text as a parameter beside it and refuses what ACE refuses. ACE reads the engine's rows by a scan
+        /// and through the engine's index on the Long Integer, adds the same text to the engine's table, and reads it
+        /// all again after DAO compacts the file; the engine finds both rows through its index.
+        /// </summary>
+        [Fact]
+        public void ace_stores_and_refuses_text_for_whole_number_currency_and_decimal_columns_as_the_engine_does()
+        {
+            var path = Path.Combine(_tmp.Dir, Guid.NewGuid().ToString("N") + ".accdb");
+            DaoCreate(path, 128);
+            var texts = new[]
+            {
+                "1.5d3", "-2.5D-1", (char)0xA0 + "7.25", "12.5" + (char)0x3000, "0e9", "0e10", "0e14", "0e15",
+                "0.0e10", "0e28", "0e29", "1e-1073741819", "1e-1073741820",
+            };
+            var values = new List<(string Column, string Text)>();
+            foreach (var text in texts)
+                foreach (var column in new[] { "L", "C", "M" })
+                    values.Add((column, text));
+
+            var refusedByEngine = new HashSet<int>();
+            using (var db = Database.Open(path))
+            {
+                db.CreateTable("E", new[]
+                {
+                    new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("L", DataType.Int32),
+                    new ColumnDefinition("C", DataType.Currency), new ColumnDefinition("M", DataType.Decimal) { Precision = 18, Scale = 4 },
+                }, new[] { "Id" }, new[] { new IndexDefinition("ByL", "L") });
+                var table = db.GetTable("E");
+                for (int id = 0; id < values.Count; id++)
+                {
+                    try { table.Insert(new Row { ["Id"] = id, [values[id].Column] = values[id].Text }); }
+                    catch (Exception e) when (e is OverflowException or FormatException) { refusedByEngine.Add(id); }
+                }
+            }
+            Execute(path, "CREATE TABLE A (Id LONG CONSTRAINT pkA PRIMARY KEY, L LONG, C CURRENCY, M DECIMAL(18, 4))");
+            var refusedByAce = new HashSet<int>();
+            using (var connection = new OleDbConnection(AceVerification.ConnectionString(path)))
+            {
+                connection.Open();
+                for (int id = 0; id < values.Count; id++)
+                {
+                    try { AceInsert(connection, "A", id, values[id].Column, values[id].Text); }
+                    catch (OleDbException) { refusedByAce.Add(id); }
+                }
+            }
+            Assert.True(refusedByEngine.SetEquals(refusedByAce),
+                "the engine refused " + string.Join(", ", refusedByEngine.OrderBy(i => i).Select(i => values[i].Column + " " + values[i].Text))
+                + "; " + ThisAce + " " + string.Join(", ", refusedByAce.OrderBy(i => i).Select(i => values[i].Column + " " + values[i].Text)));
+            Assert.Contains(values.IndexOf(("L", "0e10")), refusedByEngine);
+            Assert.Contains(values.IndexOf(("M", "0e29")), refusedByEngine);
+            Assert.DoesNotContain(values.IndexOf(("M", "0e28")), refusedByEngine);
+            Assert.DoesNotContain(values.IndexOf(("L", "1.5d3")), refusedByEngine);
+
+            // ACE reads the engine's rows by a scan as it stored its own, and finds each through the engine's index on L.
+            var engine = WholeAndDecimal(path, "E");
+            Assert.Equal(WholeAndDecimal(path, "A").OrderBy(p => p.Key), engine.OrderBy(p => p.Key));
+            AssertAceFindsEachL(path, engine, "in the file the engine wrote");
+
+            // ACE adds the same text to the engine's table, through its index, and stores what the engine stored.
+            using (var connection = new OleDbConnection(AceVerification.ConnectionString(path)))
+            {
+                connection.Open();
+                for (int id = 0; id < values.Count; id++)
+                    if (!refusedByAce.Contains(id)) AceInsert(connection, "E", id + 1000, values[id].Column, values[id].Text);
+            }
+            var both = WholeAndDecimal(path, "E");
+            foreach (var p in engine) Assert.Equal(p.Value, both[p.Key + 1000]);
+            using (var db = Database.Open(path, new DatabaseOpenOptions { ReadOnly = true }))
+            {
+                // The engine finds its row of "1.5d3" and ACE's through its index.
+                int mine = values.IndexOf(("L", "1.5d3"));
+                var found = db.GetTable("E").CreateIndexCursor("ByL").FindRowsByKey(1500).Select(r => (int)r["Id"]).ToList();
+                Assert.True(found.Contains(mine) && found.Contains(mine + 1000), "the engine's index finds " + string.Join(", ", found));
+            }
+
+            var compacted = Compact(path);
+            try
+            {
+                Assert.Equal(both.OrderBy(p => p.Key), WholeAndDecimal(compacted, "E").OrderBy(p => p.Key));
+                AssertAceFindsEachL(compacted, both, "after DAO compacted the file");
+            }
+            finally { File.Delete(compacted); }
+        }
+
+        // ACE finds each row with an L through the index on L, by the value the row holds.
+        private static void AssertAceFindsEachL(string path, Dictionary<int, string> rows, string when)
+        {
+            using (var connection = new OleDbConnection(AceVerification.ConnectionString(path)))
+            {
+                connection.Open();
+                foreach (var row in rows)
+                {
+                    string l = row.Value.Split(' ')[0];
+                    if (l == "null") continue;
+                    using (var command = new OleDbCommand("SELECT Id FROM E WHERE L = ?", connection))
+                    {
+                        command.Parameters.Add(Parameter(int.Parse(l, Invariant)));
+                        var found = new List<int>();
+                        using (var reader = command.ExecuteReader())
+                            while (reader.Read()) found.Add(reader.GetInt32(0));
+                        Assert.True(found.Contains(row.Key), "L " + l + " of row " + row.Key + " " + when + ": ACE finds " + string.Join(", ", found));
+                    }
+                }
+            }
         }
     }
 }

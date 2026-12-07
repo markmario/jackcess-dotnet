@@ -295,6 +295,21 @@ public sealed class NumberTextTests : IDisposable
     }
 
     /// <summary>
+    /// Text of a million digits for a Currency or a Decimal is checked for what Access refuses - an exponent past what
+    /// it reads, a zero past the column - in time in proportion to it, as it is for a Double.
+    /// </summary>
+    [Fact]
+    public void Text_of_a_million_digits_for_a_decimal_is_checked_quickly()
+    {
+        string text = "1." + new string('3', 1_000_000);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        decimal value = NumberText.ToDecimal(text, NumberStyles.Any, Invariant, 29);
+        watch.Stop();
+        Assert.Equal(1.3333333333333333333333333333m, value);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed.TotalSeconds} s");
+    }
+
+    /// <summary>
     /// The digits of text are read as the runtime reads them in every culture it has: number and currency forms,
     /// group and decimal separators - a no-break space among them typed as a space too - signs and parentheses. Each
     /// number has nine digits or fewer, which every runtime reads exactly, so the digits read here must make the
@@ -373,5 +388,216 @@ public sealed class NumberTextTests : IDisposable
             Assert.Equal(1234.5, NumberText.ToDouble(text, NumberStyles.Any, info));
         }
         else Assert.Throws<FormatException>(() => NumberText.ToDouble(text, NumberStyles.Any, info));
+    }
+
+    // ── The forms of text (#138) ─────────────────────────────────────────────
+
+    // The text of a case: "~" stands for the character 'white', for characters a test's source does not show.
+    private static string Text(string text, int white) => text.Replace("~", ((char)white).ToString());
+
+    // What this library stores for text in a column of the type, in en-AU, as the number in the invariant culture.
+    private static string Number(DataType type, string text)
+        => InCulture("en-AU", () => Convert.ToString(RowValues.NumberOf(type, text), Invariant)!);
+
+    private static readonly DataType[] EveryNumberType =
+        { DataType.Double, DataType.Single, DataType.Int32, DataType.Currency, DataType.Decimal };
+
+    /// <summary>
+    /// An exponent written with d or D is read as one written with e or E, as ACE 16, ACE 12 and DAO read it for a
+    /// Double, a Single, a Long Integer, a Currency and a Decimal alike (tools/ace-text-to-float.ps1 -Forms). A d that
+    /// no digits follow is no exponent, and neither is a second one.
+    /// </summary>
+    [Theory]
+    [InlineData("1.5d3", "1500")]
+    [InlineData("1.5D3", "1500")]
+    [InlineData("1.5d+3", "1500")]
+    [InlineData("1.5d-3", "0.0015")]
+    [InlineData("1.5D-3", "0.0015")]
+    [InlineData("2d2", "200")]
+    [InlineData("5.d3", "5000")]
+    [InlineData("-1.5d3", "-1500")]
+    [InlineData("(1.5d3)", "-1500")]
+    [InlineData("1,234d1", "12340")]
+    [InlineData("$1.5d3", "1500")]
+    [InlineData("1.5d", "refused")]
+    [InlineData("1.5d+", "refused")]
+    [InlineData("1.5dd3", "refused")]
+    [InlineData("1.5de3", "refused")]
+    [InlineData("d5", "refused")]
+    public void An_exponent_written_with_d_is_read_as_Access_reads_it(string text, string expected)
+    {
+        foreach (var type in EveryNumberType)
+        {
+            string mine;
+            try { mine = Number(type, text); }
+            catch (FormatException) { mine = "refused"; }
+            Assert.Equal(expected, mine);
+        }
+    }
+
+    /// <summary>
+    /// White space before and after the number that Access leaves out, and the runtime does not - a no-break space,
+    /// a narrow one, an ideographic space, a next line and the others measured - is left out. A zero-width space and a
+    /// byte-order mark are not white space to Access, and are refused; so are a no-break space within the digits and
+    /// white space alone, as Access refuses them. White space between a sign and the digits, which Access reads
+    /// ("-~1.5" is -1.5 to it), is refused here, as .NET refuses it: a difference kept and documented.
+    /// </summary>
+    [Theory]
+    [InlineData("~1.5", 0xA0, "1.5")]
+    [InlineData("1.5~", 0xA0, "1.5")]
+    [InlineData("~~1.5~", 0xA0, "1.5")]
+    [InlineData("~-1.5", 0xA0, "-1.5")]
+    [InlineData("~1.5", 0x202F, "1.5")]
+    [InlineData("1.5~", 0x202F, "1.5")]
+    [InlineData("~1.5", 0x3000, "1.5")]
+    [InlineData("1.5~", 0x2007, "1.5")]
+    [InlineData("~1.5", 0x85, "1.5")]
+    [InlineData("~1.5", 0x180E, "1.5")]
+    [InlineData("1.5~", 0x2028, "1.5")]
+    [InlineData("~1.5", 0x205F, "1.5")]
+    [InlineData("1.5~", 0x1680, "1.5")]
+    [InlineData("~1.5", 0x200B, "refused")]
+    [InlineData("1.5~", 0xFEFF, "refused")]
+    [InlineData("1~234.5", 0xA0, "refused")]
+    [InlineData("-~1.5", 0xA0, "refused")]
+    [InlineData("~", 0xA0, "refused")]
+    public void White_space_Access_leaves_out_around_a_number_is_left_out(string text, int white, string expected)
+    {
+        foreach (var type in new[] { DataType.Double, DataType.Single, DataType.Currency, DataType.Decimal })
+        {
+            string mine;
+            try { mine = Number(type, Text(text, white)); }
+            catch (FormatException) { mine = "refused"; }
+            Assert.Equal(expected, mine);
+        }
+    }
+
+    /// <summary>
+    /// Text with an exponent past 1,073,741,819 either way is not a number to Access, whatever its digits: ACE and DAO
+    /// refuse it, as they refuse text that is no number. It was written as 0, or refused as past the column.
+    /// </summary>
+    [Theory]
+    [InlineData("1e-1073741820")]
+    [InlineData("0e-1073741820")]
+    [InlineData("1e-01073741820")]
+    [InlineData("1.5e-99999999999")]
+    [InlineData("1e1073741820")]
+    [InlineData("1d-1073741820")]
+    public void Text_with_an_exponent_past_what_Access_reads_is_refused(string text)
+    {
+        foreach (var type in EveryNumberType)
+            Assert.Throws<FormatException>(() => Number(type, text));
+        Assert.Throws<FormatException>(() => NumberText.ToDouble(text, NumberStyles.Float, Invariant));
+    }
+
+    [Fact]
+    public void Text_with_an_exponent_of_1073741819_is_read()
+    {
+        foreach (var type in EveryNumberType)
+        {
+            Assert.Equal(0m, Convert.ToDecimal(Number(type, "1e-1073741819"), Invariant));
+            Assert.Equal(0m, Convert.ToDecimal(Number(type, "0e-1073741819"), Invariant));
+        }
+    }
+
+    /// <summary>
+    /// A zero written with a power of ten - its exponent less its digits after the point - from which ACE and DAO
+    /// refuse it for a column of the type, as past the column, is refused as they refuse it; one short of it is 0. For
+    /// a Byte, ACE's OLE DB provider refuses from 10^10, as for a Long Integer, and DAO from 10^20: the lower is
+    /// taken. A Double and a Single take 0 for every zero, as 32-bit ACE stores it; 64-bit ACE refuses some, and
+    /// stores another number for others, such as 1.2882297539194267E-231 for "0e256".
+    /// </summary>
+    [Theory]
+    [InlineData(DataType.Byte, "0e9", "0e10")]
+    [InlineData(DataType.Int16, "0e19", "0e20")]
+    [InlineData(DataType.Int32, "0e9", "0e10")]
+    [InlineData(DataType.Int32, "0.0e10", "0.0e11")]
+    [InlineData(DataType.Int32, "-0e9", "-0e10")]
+    [InlineData(DataType.Int64, "0e18", "0e19")]
+    [InlineData(DataType.Currency, "0e14", "0e15")]
+    [InlineData(DataType.Currency, "000.000e17", "000.000e18")]
+    [InlineData(DataType.Decimal, "0e28", "0e29")]
+    [InlineData(DataType.Decimal, "0d28", "0d29")]
+    public void A_zero_Access_refuses_for_a_column_is_refused(DataType type, string read, string refused)
+    {
+        Assert.Equal(0m, Convert.ToDecimal(Number(type, read), Invariant));
+        Assert.Throws<OverflowException>(() => Number(type, refused));
+    }
+
+    [Theory]
+    [InlineData("0e256")]
+    [InlineData("0e999999")]
+    [InlineData("0e-300")]
+    [InlineData("0.0e400")]
+    public void A_Double_and_a_Single_take_every_zero_for_0(string text)
+    {
+        Assert.Equal("0", Number(DataType.Double, text));
+        Assert.Equal("0", Number(DataType.Single, text));
+    }
+
+    /// <summary>
+    /// Through a row: text in the forms Access reads is written as the number Access writes for it, and a zero Access
+    /// refuses for the column is refused, naming the column, with nothing written.
+    /// </summary>
+    [Fact]
+    public void A_row_takes_text_in_the_forms_Access_reads_and_refuses_what_it_refuses()
+    {
+        using var db = Database.Create(_path, FileFormat.Access2016);
+        var table = db.CreateTable("T", new[]
+        {
+            new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("D", DataType.Double), new ColumnDefinition("S", DataType.Single),
+            new ColumnDefinition("L", DataType.Int32), new ColumnDefinition("C", DataType.Currency),
+        }, new[] { "Id" });
+        InCulture("en-AU", () =>
+        {
+            table.Insert(new Row { ["Id"] = 1, ["D"] = "1.5d3", ["S"] = Text("~1.5~", 0xA0), ["L"] = "(1.5D3)", ["C"] = Text("$2.5d-1~", 0x3000) });
+            var refused = Assert.Throws<OverflowException>(() => table.Insert(new Row { ["Id"] = 2, ["L"] = "0e10" }));
+            Assert.Contains("Column 'L'", refused.Message);
+            Assert.Throws<FormatException>(() => table.Insert(new Row { ["Id"] = 3, ["D"] = "1e-1073741820" }));
+            return 0;
+        });
+        var row = table.Rows.Single();
+        Assert.Equal(1500d, row["D"]);
+        Assert.Equal(1.5f, row["S"]);
+        Assert.Equal(-1500, row["L"]);
+        Assert.Equal(0.25m, row["C"]);
+    }
+
+    /// <summary>
+    /// A closest-row or range lookup through an index takes text as a row does: "1.5d3" stands for 1500, and a zero
+    /// Access refuses for the column is refused, with <see cref="ArgumentException"/> naming the index. An equality
+    /// lookup takes no text for a number, as before.
+    /// </summary>
+    [Fact]
+    public void A_closest_row_or_range_lookup_takes_text_as_a_row_does()
+    {
+        using var db = Database.Create(_path, FileFormat.Access2016);
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("L", DataType.Int32) }, new[] { "Id" });
+        table.AddIndex(new IndexDefinition("ixL", "L"));
+        foreach (var (id, l) in new[] { (1, 0), (2, 1500), (3, 2000) }) table.Insert(new Row { ["Id"] = id, ["L"] = l });
+        InCulture("en-AU", () =>
+        {
+            Assert.Equal(2, (int)table.CreateIndexCursor("ixL").FindClosestRowByKey("1.5d3")!["Id"]!);
+            var range = new IndexRange { StartKey = new object?[] { "1.5d3" }, EndKey = new object?[] { (char)0xA0 + "2e3" } };
+            Assert.Equal(new[] { 2, 3 }, table.CreateIndexCursor("ixL", range).Select(r => (int)r["Id"]!).ToArray());
+            Assert.Equal(1, (int)table.CreateIndexCursor("ixL").FindClosestRowByKey("0e9")!["Id"]!);
+            var refused = Assert.Throws<ArgumentException>(() => table.CreateIndexCursor("ixL").FindClosestRowByKey("0e10"));
+            Assert.Contains("ixL", refused.Message);
+            Assert.Throws<ArgumentException>(() => table.CreateIndexCursor("ixL").FindClosestRowByKey("1e-1073741820"));
+            Assert.Empty(table.CreateIndexCursor("ixL").FindRowsByKey("1.5d3"));
+            return 0;
+        });
+    }
+
+    /// <summary>
+    /// A Double or a Single property's text is read in the forms DAO reads that do not depend on the culture: an
+    /// exponent written with d, and white space DAO leaves out; an exponent past what DAO reads is refused.
+    /// </summary>
+    [Fact]
+    public void A_property_s_text_is_read_in_the_forms_DAO_reads_whatever_the_culture()
+    {
+        Assert.Equal(1500d, PropertyMapWriter.Convert("1.5d3", DataType.Double, "P"));
+        Assert.Equal(1.5f, PropertyMapWriter.Convert(Text("~1.5", 0xA0), DataType.Single, "P"));
+        Assert.Throws<ArgumentException>(() => PropertyMapWriter.Convert("1e-1073741820", DataType.Double, "P"));
     }
 }

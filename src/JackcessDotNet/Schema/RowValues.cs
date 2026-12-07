@@ -235,7 +235,10 @@ internal static class RowValues
     /// column that holds no -1, a Byte, then refuses true as it refuses -1, as DAO does;</item>
     /// <item>text is read in the current culture, as Access reads it by the machine's settings, in the forms Access
     /// reads: a currency symbol, parentheses for a negative number, group separators and an exponent among them
-    /// ("$5" is 5, "(5)" is -5, "1e2" is 100, and with this machine's settings "1,5" is 15). It is read as a
+    /// ("$5" is 5, "(5)" is -5, "1e2" and "1d2" are 100, and with this machine's settings "1,5" is 15), with white
+    /// space before and after it that Access leaves out, such as a no-break space, though not within the digits
+    /// (<see cref="Util.NumberText.AsAccessReads"/>, #138). Text with an exponent past what Access reads, and a zero Access refuses for the column ("0e10" for a
+    /// Long Integer), are refused. It is read as a
     /// <see cref="float"/> for a Single column and a <see cref="double"/> for a Double column - the number Access
     /// stores for it, from its first 12 or 20 significant digits, the same on every target
     /// (<see cref="Util.NumberText"/>, #124) - and as a <see cref="decimal"/> for any other, so that a whole-number
@@ -272,7 +275,7 @@ internal static class RowValues
                     throw new OverflowException($"'{text}' is not a number a {Util.CurrencyRounding.Describe(type)} holds.");
                 return number;
             case string text:
-                return decimal.Parse(text, NumberStyles.Any, CultureInfo.CurrentCulture);
+                return Util.NumberText.ToDecimal(text, NumberStyles.Any, CultureInfo.CurrentCulture, ZeroPowerRefused(type));
             case DateTime date:
                 return Util.OADate.FromDateTime(date);
             case Enum:
@@ -281,4 +284,19 @@ internal static class RowValues
                 throw new InvalidCastException($"A {value.GetType().Name} is no number.");
         }
     }
+
+    // The power of ten from which Access refuses a zero for a column of the type, as past the column: "0e10" for a
+    // Long Integer, where "0e9" is 0 (measured with ACE 16 and 12 and DAO: tools/ace-text-to-float.ps1 -Forms, #138).
+    // ACE's OLE DB provider reads text for a Byte as for a Long Integer, and DAO refuses a zero only from 10^20: the
+    // lower is taken. A Large Number was measured with ACE 16 alone, which has it. A Single and a Double take 0 for
+    // every zero in a 32-bit process; only 64-bit ACE refuses some, or stores another number for them.
+    private static long ZeroPowerRefused(DataType type) => type switch
+    {
+        DataType.Byte or DataType.Int32 => 10,
+        DataType.Int16 => 20,
+        DataType.Int64 => 19,
+        DataType.Currency => 15,
+        DataType.Decimal => 29,
+        _ => long.MaxValue,
+    };
 }
