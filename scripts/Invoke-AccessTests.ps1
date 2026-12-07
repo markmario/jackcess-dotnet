@@ -33,6 +33,9 @@
 # same terms as the others: only with no test failed and no unhandled exception in the output, which is what a fault
 # in managed code would have left. What a test's COM calls may have provoked in the engine cannot be told apart.
 #
+# A 64-bit process that dies of the same exit code as it exits, after it has written a complete report in which no
+# test failed, is not run again: it passes, with a warning. Microsoft 365's Access does this (#172).
+#
 # And one way of failing a test: an OleDbException whose message ACE did not write - it begins with a space,
 # " in query expression '?'.", or it is "Unknown" and nothing else - raised by ACE's own work, on a file ACE made, and
 # passing when run again. "Unknown" failed three tests of PropertiesInAccessTests in one 64-bit process, each in a
@@ -200,8 +203,7 @@ $pieces = @{
 
 # Seconds each piece took in a process of its own on a windows-latest runner, from the line "Seconds each process took"
 # of each shard's log, the median of the runs of each kind since one DAO engine serves a whole test process (#151,
-# 2026-11-21 and 22): for the samples, two at a time, eight pull requests' runs, 44975717930 to 44995058738; for the
-# full sweeps, two at a time, five pushes to main, 44914652046 to 44995660449, and the nightly run 44952727300.
+# 2026-11-21 and 22): for the samples, two at a time, eight pull requests' runs, 44975717930 to 44995058738.
 $table = @{
     samples = @{
         AccdbFormatsInAccessTests = 17; Access97InAccessTests = 2; BinaryLengthInAccessTests = 3
@@ -230,32 +232,36 @@ $table = @{
         'SortOrdersInAccessTests.WalkHebrew' = 9; 'SortOrdersInAccessTests.WalkItalian' = 10
         'SortOrdersInAccessTests.WalkPortuguese' = 9; TextMarkerInAccessTests = 4; ValuesAndEntriesInAccessTests = 4
     }
+    # The full sweeps, two at a time: the median of the fifteen nightly runs 44952727300 to 47712221261 (2026-11-21 to
+    # 2026-12-06). A shard's runner sets most of the pace of the pieces on it: on one commit, a shard's pieces took, all
+    # together, from about 0.6 to 1.7 times their medians from night to night, and one piece of 20 s or more from 0.5
+    # to 2.0 times; within one shard on one night, one piece's ratio was up to twice another's.
     full = @{
-        AccdbFormatsInAccessTests = 30; Access97InAccessTests = 2; BinaryLengthInAccessTests = 3
-        BulkIndexesInAccessTests = 58; CorpusInAccessTests = 8; 'CorpusInAccessTests.ReadsAccdb' = 22
-        'CorpusInAccessTests.ReadsMdb' = 9; 'CorpusInAccessTests.the_engine_reads-others' = 2
-        CurrencyInAccessTests = 6; CursorsAndRowsInAccessTests = 29; 'CursorsAndRowsInAccessTests.TAccessKeyed' = 22
-        'CursorsAndRowsInAccessTests.TAccessUnkeyed' = 12; 'CursorsAndRowsInAccessTests.TEngineKeyed' = 94
-        'CursorsAndRowsInAccessTests.TEngineUnkeyed' = 58; 'CursorsAndRowsInAccessTests.UAccess' = 9
-        'CursorsAndRowsInAccessTests.UEngine' = 29; CutKeysInAccessTests = 6; DivergentKeysInAccessTests = 2
-        EarlierEngineFilesInAccessTests = 6; EngineIndexesInAccessTests = 49
-        'EngineIndexesInAccessTests.EveryType' = 28; EngineTablesInAccessTests = 34
-        ExtendedDateLayoutsInAccessTests = 2; FailedWritesInAccessTests = 8; FileSharingInAccessTests = 11
-        ForeignKeysInAccessTests = 17; 'ForeignKeysInAccessTests.Cascades' = 14; 'ForeignKeysInAccessTests.Keys' = 11
-        ImporterInAccessTests = 7; LongValuesInAccessTests = 5; 'LongValuesInAccessTests.Accdb' = 4
+        AccdbFormatsInAccessTests = 26; Access97InAccessTests = 2; BinaryLengthInAccessTests = 2
+        BulkIndexesInAccessTests = 115; CorpusInAccessTests = 8; 'CorpusInAccessTests.ReadsAccdb' = 14
+        'CorpusInAccessTests.ReadsMdb' = 11; 'CorpusInAccessTests.the_engine_reads-others' = 2
+        CurrencyInAccessTests = 6; CursorsAndRowsInAccessTests = 11; 'CursorsAndRowsInAccessTests.TAccessKeyed' = 14
+        'CursorsAndRowsInAccessTests.TAccessUnkeyed' = 9; 'CursorsAndRowsInAccessTests.TEngineKeyed' = 78
+        'CursorsAndRowsInAccessTests.TEngineUnkeyed' = 50; 'CursorsAndRowsInAccessTests.UAccess' = 9
+        'CursorsAndRowsInAccessTests.UEngine' = 33; CutKeysInAccessTests = 6; DivergentKeysInAccessTests = 2
+        EarlierEngineFilesInAccessTests = 5; EngineIndexesInAccessTests = 51
+        'EngineIndexesInAccessTests.EveryType' = 24; EngineTablesInAccessTests = 52
+        ExtendedDateLayoutsInAccessTests = 2; FailedWritesInAccessTests = 8; FileSharingInAccessTests = 10
+        ForeignKeysInAccessTests = 13; 'ForeignKeysInAccessTests.Cascades' = 14; 'ForeignKeysInAccessTests.Keys' = 15
+        ImporterInAccessTests = 5; LongValuesInAccessTests = 4; 'LongValuesInAccessTests.Accdb' = 4
         'LongValuesInAccessTests.Mdb' = 5; LookupsInAccessTests = 2; MemoStorageInAccessTests = 4
-        NumberTextInAccessTests = 194; OverflowRowsInAccessTests = 8; PropertiesInAccessTests = 8
-        ProtectedFilesInAccessTests = 51; RoomReuseInAccessTests = 23; RowLayoutInAccessTests = 6
-        'RowLayoutInAccessTests.ReplicationIdIndex' = 4; SchemaChangesInAccessTests = 20
-        'SchemaChangesInAccessTests.Boundaries' = 116; 'SchemaChangesInAccessTests.ColumnDrops' = 9
-        'SchemaChangesInAccessTests.Drops' = 24; 'SchemaChangesInAccessTests.Names' = 5
+        NumberTextInAccessTests = 217; OverflowRowsInAccessTests = 7; PropertiesInAccessTests = 7
+        ProtectedFilesInAccessTests = 37; RoomReuseInAccessTests = 12; RowLayoutInAccessTests = 5
+        'RowLayoutInAccessTests.ReplicationIdIndex' = 4; SchemaChangesInAccessTests = 16
+        'SchemaChangesInAccessTests.Boundaries' = 91; 'SchemaChangesInAccessTests.ColumnDrops' = 6
+        'SchemaChangesInAccessTests.Drops' = 17; 'SchemaChangesInAccessTests.Names' = 6
         'SchemaChangesInAccessTests.RelationshipDrops' = 10; 'SchemaChangesInAccessTests.Relationships' = 16
-        'SchemaChangesInAccessTests.Renames' = 11; SortOrdersInAccessTests = 4; 'SortOrdersInAccessTests.Seeks' = 95
-        'SortOrdersInAccessTests.WalkArabic' = 81; 'SortOrdersInAccessTests.WalkCyrillic' = 154
-        'SortOrdersInAccessTests.WalkDutch' = 208; 'SortOrdersInAccessTests.WalkEnglishUK' = 59
-        'SortOrdersInAccessTests.WalkGerman' = 139; 'SortOrdersInAccessTests.WalkGreek' = 158
+        'SchemaChangesInAccessTests.Renames' = 14; SortOrdersInAccessTests = 4; 'SortOrdersInAccessTests.Seeks' = 92
+        'SortOrdersInAccessTests.WalkArabic' = 58; 'SortOrdersInAccessTests.WalkCyrillic' = 127
+        'SortOrdersInAccessTests.WalkDutch' = 126; 'SortOrdersInAccessTests.WalkEnglishUK' = 108
+        'SortOrdersInAccessTests.WalkGerman' = 63; 'SortOrdersInAccessTests.WalkGreek' = 127
         'SortOrdersInAccessTests.WalkHebrew' = 57; 'SortOrdersInAccessTests.WalkItalian' = 126
-        'SortOrdersInAccessTests.WalkPortuguese' = 208; TextMarkerInAccessTests = 4; ValuesAndEntriesInAccessTests = 5
+        'SortOrdersInAccessTests.WalkPortuguese' = 104; TextMarkerInAccessTests = 4; ValuesAndEntriesInAccessTests = 4
     }
     # The samples in a 32-bit process (-X86), three processes at a time, against the redistributable's 32-bit ACE 16:
     # the median of the fourteen nightly runs 44952727300 to 47578446717 (2026-11-21 to 2026-12-05). A piece's time
@@ -513,8 +519,11 @@ function Write-Lines($run) {
 # The tests of an xUnit.net XML report: how many ran, how many were skipped, and the name and failure of each that failed.
 function Read-Report([string] $path) {
     if (-not (Test-Path -LiteralPath $path)) { return $null }
-    [xml] $xml = Get-Content -LiteralPath $path -Raw
+    # A process that died as it wrote its report left it cut short, perhaps at no bytes at all: no report.
+    try { [xml] $xml = Get-Content -LiteralPath $path -Raw } catch { return $null }
+    if (-not $xml) { return $null }
     $assembly = $xml.SelectSingleNode('/assemblies/assembly')
+    if (-not $assembly) { return $null }
     $failures = @($xml.SelectNodes('//test[@result="Fail"]') | ForEach-Object {
         [pscustomobject]@{ Name = $_.GetAttribute('name'); Type = $_.SelectSingleNode('failure').GetAttribute('exception-type'); Message = $_.SelectSingleNode('failure/message').InnerText }
     })
@@ -549,7 +558,20 @@ while ($queue.Count -or $running.Count) {
         $lastTook[$unit.Name] = $elapsed
         $report = Read-Report $run.Report
 
-        if ($code -eq 0 -and $report -and -not $report.Errors) {
+        # A 64-bit process that died of an access violation as it exited, after its tests had run: its report is
+        # written, lists every test the listing gave it, none failed and nothing errored, and its output has no failed
+        # test and no unhandled exception. Microsoft 365's Access 16.0.20729.20014 does this - an atexit handler of
+        # Office's mso20win32client.dll, run by ExitProcess (#172) - in a few processes even with what TestEnv does
+        # about it. The tests passed, so the piece passes, with a warning naming the exit code. A process that died
+        # before its report was complete is not this, and is dealt with below as before; so is any 32-bit process.
+        $diedAtExit = -not $X86 -and $code -eq $accessViolation -and -not $run.Hung -and $report -and -not $report.Errors -and
+            -not $report.Failures.Count -and $report.Total -eq $unit.Tests.Count -and
+            -not ($output | Where-Object { $_ -match '\[FAIL\]' -or $_ -match 'Unhandled Exception' })
+        if ($diedAtExit) {
+            Write-Host "::warning::The test process of $($unit.Name) died of an access violation as it exited (exit $code), after its report showed all $($report.Total) tests run and none failed: counted as passed (#172)."
+            $notes[$unit.Name] = (@($notes[$unit.Name], "died as it exited (exit $code), every test passed") | Where-Object { $_ }) -join '; '
+        }
+        if (($code -eq 0 -or $diedAtExit) -and $report -and -not $report.Errors) {
             $ran += $report.Total
             $skipped += $report.Skipped
             Write-Host "[$($unit.Name)] ran $($report.Total) tests ($($report.Skipped) skipped) in $elapsed s; $free GB free."
@@ -581,7 +603,8 @@ while ($queue.Count -or $running.Count) {
         } elseif ($X86 -and $code -eq $accessViolation) {
             # An access violation that ended the process without .NET Framework making an exception of it: a fault in
             # native code on a thread with no managed code to raise one on, or one the runtime could not report. Neither
-            # the library nor these tests have native code (no unsafe code, no P/Invoke; COM objects are only released),
+            # the library nor these tests have native code (no unsafe code; COM objects are only released, and the one
+            # P/Invoke, once every test has run, asks COM to unload the libraries nothing holds - TestEnv, #172),
             # so it is in the runtime, ACE, DAO or what they load. Run again only with no test failed and no unhandled
             # exception written: a managed fault, the library's or a test's, would have been raised as an exception and
             # named in the output. Which native module it was is not known from the code alone. It was seen in a 32-bit
