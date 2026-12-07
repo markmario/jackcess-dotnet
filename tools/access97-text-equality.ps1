@@ -52,6 +52,10 @@
     found nothing for the row of 127 あ and a, 255 bytes, even by itself, where Seek and the = on Plain found it by
     itself, with A in place of a, and with a space after it.
 
+    Jet keys control characters alike, and some line breaks (#182): Seek for U+0002 or U+0003 finds the row of
+    U+0001, and the = on Keyed finds all three, where the = on Plain finds only the same text; AA CR LF AA and AA CR CR
+    AA are one, and AA LF AA another; U+0001 x is U+0002 x.
+
     DAO 3.6 sometimes fails to open the file it made with code page 932 ("Not a valid password"), as
     tools/access97-code-page-fixture.ps1 found it to with 936, 949 and 950: the script then stops, and is run again.
 
@@ -91,6 +95,8 @@ static class Equality
         {
             "abc", "a-b", "it's", "x2", "a b", "a\r\nb", "strasse", "AErial", "OEuvre", "cafe", "café", "pad   ",
             "\"q\"", A(150, 'A') + "x", A(200, 'A') + "x", A(254, 'A') + "x", A(130, 'ß'),
+            // Control characters and line breaks, which Jet keys alike (#182).
+            "\u0001", "\u0002", "\u0003", "AA\r\nAA", "AA\nAA", "AA\r\rAA", "AAAA", "\u0001x", "\u0002x",
         }
         : fixture == "cp1251" ? new[]
         {

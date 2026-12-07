@@ -797,7 +797,7 @@ public sealed class Access97ReadTests
     /// than 255 characters, or of 255 bytes in code page 932 - those the <c>=</c> without an index finds.
     /// </summary>
     [Theory]
-    [InlineData("cp1252", 1252, 160)]
+    [InlineData("cp1252", 1252, 178)]
     [InlineData("cp1251", 1251, 34)]
     [InlineData("cp932", 932, 32)]
     public void A_lookup_in_an_Access_97_file_finds_the_rows_Jets_index_finds(string fixture, int codePage, int looked)
