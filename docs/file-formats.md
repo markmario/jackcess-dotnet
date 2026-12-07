@@ -130,16 +130,18 @@ using var db = Database.Open("Orders97.mdb", new DatabaseOpenOptions { Access97C
   ÷, ß and ÿ in 1252, nor Ё ё, Є є, Ї ї, І і, Ў ў, Ґ ґ, Ѓ ѓ, Ј ј, Ѕ ѕ and Џ џ, whose bytes are not a pair there. DAO's
   Seek found Москва by МОСКВА and москва, and did not find Ёлки by ёлки or Київ by КИЇВ. In 932, whose letters past
   ASCII are two bytes, the two cases of a Cyrillic or a full-width Latin letter are not one: DAO did not find Москва
-  by МОСКВА. A table is found by its name by the same keys.
+  by МОСКВА. A table is found by its name by the same keys, as Jet's SQL finds it, and also without regard to case,
+  as DAO's TableDefs finds it: with 1253 DAO found Πόλεις by ΠΌΛΕΙς, whose Ό and ό are ¼ and Ü in 1252, and so does
+  this library ([#176], [Names](tables-and-schema.md#names)).
 - A value is not looked for through an index - the table is read for it instead - when it has a character the code
   page lacks, as in 1252, or one the code page has in more than one form of bytes: 932 reads ≒ from both 87 90 and
   81 E0, and Jet keys the bytes a value was stored with, which its character does not tell. Such characters are
   found from the code page itself, as .NET reads it: on .NET 10, 396 in 932, with ・, which 932 reads any two bytes
   it has no character for as; ? in 936 and 949 for the same reason, and ten more in 950; none in the code pages of
   one byte a character.
-- A caller's lookup - `FindRow`, an index cursor's `FindRowsByKey` - finds a row whose text is the same as the value
-  asked for, letter case and all, as it does in code page 1252: the index takes МОСКВА as Москва, but this library's
-  equality in Access 97's order is the same text, and that was not measured against Access.
+- A caller's lookup - `FindRow`, an index cursor's `FindRowsByKey` - takes two values of a Text column as one when
+  their keys are one, as Jet's index does, through an index or not: with 1251, МОСКВА finds Москва and ЧАЙ finds Чай,
+  and чай does not ([Text](cursors-and-rows.md#text)).
 - The option is not used for a file of a later format, whose text is in Unicode. It takes one of Windows' ANSI code
   pages - 874, 932, 936, 949, 950 and 1250 to 1258 - the ones a Windows machine keeps such text in; any other
   number is refused with `ArgumentException` before the file is opened. With UTF-8 as the process's code page, DAO
@@ -158,16 +160,35 @@ Windows 11 takes a code page for a process from its manifest - and, beside each,
 page and with 1252: names, rows, the tables it found by name, a Seek through the text index for every value and its
 other cases, and which passwords opened it (`tools/access97-code-page-fixture.ps1`; ACE 12's 32-bit DAO wrote and
 read the same). The library reads each as DAO read it with the code page it is opened in, and every key of the
-text indexes is the key it makes of the row's value. Code page 1253 was measured the same way by hand.
+text indexes is the key it makes of the row's value. Every other one of Windows' ANSI code pages - 874, 936, 949,
+950, 1250 and 1253 to 1258 - was measured the same way with the same script, by ACE 12's 32-bit DAO, with a file of
+Thai, Chinese, Korean, Polish and Czech, Greek, Turkish, Hebrew, Arabic and Persian, Baltic or Vietnamese text, and
+the same text of other scripts: Jet 4.0's DAO 3.6, on each of two runs, failed to make or to reopen one of the files
+of 936, 949 and 950, a different one each time ("Not a valid password"), and read the others as ACE 12 did, line
+for line. Each read here as DAO read it, its names and its rows, and every value was found through the index as
+DAO's Seek found it. Four are kept beside the others, one of each kind:
+`access97-cp936.mdb` (two bytes a character), `access97-cp1250.mdb` (one, with the case pairs 1252 has),
+`access97-cp1253.mdb` (one, with case pairs 1252 does not have) and `access97-cp1258.mdb` (combining marks). In 936
+and 950, ? has no key - those code pages read two bytes they have no character for as ? too - and DAO wrote ? in a
+value there for a character the code page lacks (naïve as na?ve in 936), so such a value is looked for by reading
+the table. In 1258 DAO wrote ? for a Vietnamese letter that 1258
+has only as a letter and a combining mark (Nội became N?i), as Windows converts text to it, and could not find its
+table by the name it was given. Its Seek found Hà N?i by Hà Nội, converting the letter to ? again; this library does
+not look for a value with such a letter, as for any character the code page lacks.
+
+A password is at most 20 bytes in the code page: DAO's `NewPassword` refused one of 40 bytes in 932, and one of 21,
+whose 20th byte begins a character ("Not a valid password"). One of exactly 20 bytes, パスワードパスワード, fills
+the header with no zero after it, and opens the file with that password and no other, here as in DAO
+(`access97-cp932-password.mdb`).
 
 Not measured: a file Access 97 itself wrote on a machine of another code page - none is in the corpus, and no
-Access here makes one - and code pages other than 1251, 1253 and 932, which are read by the same rule. A password
-with a character the code page lacks is converted with .NET's best fit for that code page, which was compared with
-Windows' only for 1252 ([Protected files](protected-files.md#passwords-and-what-is-refused)). A password in a code
-page of two bytes a character whose bytes are more than the 20 the header holds was not measured either. The
+Access here makes one; what is measured is Jet 4.0's and ACE 12's DAO, which make and read Access 97 files. A
+password with a character the code page lacks is converted with .NET's best fit for that code page, which was
+compared with Windows' only for 1252 ([Protected files](protected-files.md#passwords-and-what-is-refused)). The
 characters a code page has in more than one form are those .NET reads it with, which on .NET Framework are
 Windows' tables and elsewhere .NET's own; the tests check three of 932's on both.
 
 [Back to contents](README.md)
 
 [#85]: https://github.com/markmario/jackcess-dotnet/issues/85
+[#176]: https://github.com/markmario/jackcess-dotnet/issues/176

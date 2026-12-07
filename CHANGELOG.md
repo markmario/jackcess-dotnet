@@ -14,6 +14,64 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   beside Access holding the file exclusively or beside a database just created, threw that `IOException` as it
   was. What macOS keeps out and what it lets in is what Linux does, measured on `macos-latest`, where CI runs the
   tests of how a file is shared: [Sharing a file with Access](docs/sharing.md#what-each-open-does).
+- **An Access 97 file's tables, columns and indexes are found by the names DAO finds them by** (#176), in the code
+  page the file is opened in. `Database.GetTable` and `TryGetTable` also find a table by its name in another case in
+  that code page, as DAO's TableDefs does: with code page 1253, `Πόλεις` by `ΠΌΛΕΙς`; with 1251, `Чай` by `чай`.
+  2.0.0 found a table only as Jet's SQL does, by the keys of its name's bytes, which keep those apart; it still
+  finds a table so (`Straße` by `STRASSE`), after one in another case: with tables `ss` and `Ί`, `ί` finds `Ί`, as
+  TableDefs did. The micro sign `µ` and `ƒ` are not taken as `Μ` and `Ƒ`, nor `ı` as `I`, nor `ſ` as `S`, as DAO
+  does not take them, and the answer is the same on every target. It takes another case only, where TableDefs also
+  takes the full-width and half-width forms of a letter and the katakana and hiragana forms of a kana as one, which
+  is not followed (#188). A column or an index - by name in a `Row`, `CreateIndexCursor(name)` and the like - is
+  found by General - Legacy's keys alone, as DAO's Fields and Indexes find one, and no longer by Access 97's: `a-b`
+  does not find `a–b`, nor, with 1253, `ss` find `ί`, which 2.0.0 found and no lookup of DAO's finds. Measured with
+  Jet 4.0 and ACE 12 in code pages 1252, 1253, 1251, 1250, 1257, 1256 and 1254 (`tools/access97-name-lookup.ps1`).
+- **A lookup in an Access 97 file takes two values of a Text column as one when Jet's index does** (#167): when
+  their keys in Access 97's General order are one, in the file's code page. `Cursor.FindRow` and an index cursor's
+  `FindRowByKey` and `FindRowsByKey` find `ABC` by `abc`, `a-b` by `a–b`, `strasse` by `straße` and, with code page
+  1251, `Москва` by `МОСКВА`, where they found only the same text. So `FindRow` and `FindRowByKey` can return
+  another row than 2.0.0 did: the first row with the key of the text asked for, which may hold another case or form
+  of it - Jet keys the control characters alike, so U+0002 finds the first row of that key, which may hold U+0001,
+  and a line break of CR LF is one of CR CR, as DAO's Seek finds them (#182). Measured with Jet 4.0 and ACE 12
+  through DAO's Seek and an `=` on an indexed column, in code pages 1252, 1251 and 932
+  (`tools/access97-text-equality.ps1`). A table cursor finds the same rows, where Jet's `=` on a column with no
+  index compares otherwise. A value longer than the column holds is compared by its key as any other (#180): `PAD`
+  and three spaces finds a Text(5) column's `pad`, and `SSA` a Text(2) column's `ßa`, as Jet 4.0 and ACE 12 find
+  them. Past 255 characters the whole value is compared, as ACE 12's Seek compares it, where Jet 4.0's Seek refuses
+  the value. A Memo column is matched as the same text, as before.
+- **A lookup compares the whole of a long text value** (#179), where it compared the keys of its first 255
+  characters only, which is all an index key holds. In an Access 2000 or later file, `Cursor.FindRow` and an index
+  cursor's `FindRowByKey` and `FindRowsByKey` do not find a Memo row whose value is the one asked for in its first
+  255 characters and differs after them, nor a Text(255) row by a value of more than 255 characters, unless all that
+  is past the 255th character is spaces or the two key alike (`ß` is `ss`). So `FindRow` and `FindRowByKey` can
+  return another row than 2.0.0 did, or none. An index cursor finds the rows a table cursor finds: asked for a Memo
+  value, or a Text value of more than 255 characters, it looks under each key a row one with it can have - one short
+  search for each of the value's first inline codes, ascending or descending - and reads every row there: every row
+  whose value is a beginning of the one asked, zero-length values above all (among 20,000 rows, half of them
+  zero-length, a lookup of `abcde` read 428 pages). A Text column's lookup of 255 characters or fewer is as it was.
+  Measured with ACE 16, whose `=` on a column without an index and DAO's Seek on a Text column's index answer so, in
+  General and General - Legacy, for the values measured (`tools/ace-long-text-equality.ps1`). ACE's Seek on a Memo's
+  index and its `=` on an indexed column answer otherwise, and are not followed
+  ([Differences](docs/differences.md#where-this-library-and-java-jackcess-differ)).
+- **Text given for a number is read in two more forms Access reads, and two kinds of text Access refuses are
+  refused** (#138): for a row's value, a Double or Single property's, and a closest-row or range lookup through an
+  index. Read: an exponent written with `d` or `D` ("1.5d3" is 1500), and white space before and after the number
+  that Access leaves out and .NET does not, such as a no-break space (U+00A0), U+202F and U+3000; 2.0.0 refused both.
+  **Refused, text that 2.0.0 took:** text with an exponent past 1,073,741,819 either way, with `FormatException`:
+  downward ("1e-1073741820") 2.0.0 wrote it as 0 when its number was a zero or nearer 0 than the column holds, and
+  upward ("1e1073741820") refused it with `OverflowException`; and for a Byte, Integer,
+  Long Integer, Large Number, Currency or Decimal column a zero written with a power of ten from which Access
+  refuses it as past the column, with `OverflowException`, which 2.0.0 wrote as 0: "0e10" for a Byte or a Long
+  Integer, and from 10^15 for a Currency, 10^19 for a Large Number, 10^20 for an Integer and 10^29 for a Decimal. A
+  Double and a Single take every zero as 0, as before and as 32-bit ACE does. Measured with 64-bit ACE 16, 32-bit
+  ACE 12 and DAO, in an en-AU locale, for 191 texts (`tools/ace-text-to-float.ps1 -Forms`):
+  [A bool, text or a date for a number](docs/data-types.md#a-bool-text-or-a-date-for-a-number). The other forms
+  Access reads, such as `&H10` and "- 1.5", are refused as before. The exceptions are a row's: a property refuses
+  with `ArgumentException`, as it refuses any value it cannot keep, and so do `IndexCursor.FindClosestRowByKey` and
+  a range's `StartKey` and `EndKey`, which name the index. So `FindClosestRowByKey("1.5d3")` on a Long Integer
+  index finds the row of 1500, where 2.0.0 threw `ArgumentException`, and `FindClosestRowByKey("0e10")` throws it,
+  where 2.0.0 found the row of 0. An equality lookup - `Cursor.FindRow`, `FindRowByKey`, `FindRowsByKey` - does not
+  take text for a number, as before, so "1.5d3" finds no row of 1500 there.
 
 ## [2.0.0]
 

@@ -151,10 +151,58 @@ value. A relationship matches keys by a rule of its own, as Access's indexes hol
 Text is equal as its column's sort order has it, which is what Access's `=` and a unique index go by (measured in
 General - Legacy and General): `'abc'` is `'ABC'`, `'a'` is `'a '`, `'ss'` is `'ß'`; `'e'` is not `'é'`, and
 `'7'` is not `'007'`. Where this library makes no key for the text (another sort order, a character keyed by its
-neighbours) it is equal when it is the same text, and so it is in an Access 97 file, in whatever code page
-([Text in a code page](file-formats.md#text-in-a-code-page)): its keys are made to search its indexes, but its
-equality was not measured against Access, whose index takes `'МОСКВА'` as `'Москва'` there. Text is never read as a
-number.
+neighbours) it is equal when it is the same text. Text is never read as a number.
+
+The whole of a value is compared, however long it is, its trailing spaces dropped ([#179]). An index key holds a
+value's first 255 characters only, and a lookup is not cut there: two Memo values that are one in their first 255
+characters and differ after them are two values, and a value of more than 255 characters finds no Text(255) row
+unless all it has past the 255th character is spaces, or keys as the row does - 254 `x` and `ss` finds 254 `x` and
+`ß`. That is what ACE 16's `=` on a column without an index answered for the values measured, in General - Legacy
+and in General, and what DAO's Seek on a Text column's index finds (`tools/ace-long-text-equality.ps1`). That `=`
+does not always go by the key: in General it took `abc` as one with an emoji and `abc` and with U+0218 and `abc`,
+which General's key keeps apart, and not with ten soft hyphens and `abc`, which General's key takes as one; this
+library answers as the key does ([#186]). Through an index ACE answers
+otherwise, and not alike in the two orders: its Seek on a Memo's index finds the first row that begins with a
+255-character value asked, and nothing for a longer one, trailing spaces dropped, not even a row that holds it; its
+`=` on an indexed column in General - Legacy compares a Text value's first 255 characters and a Memo's as Seek does,
+and in General found nothing for a value of 255 characters or more. A table cursor and an index cursor here find
+the same rows ([Differences](differences.md#where-this-library-and-java-jackcess-differ)). An index cursor asked
+for a Text value of 255 characters or fewer looks under its key. Asked for a longer Text value, or for any Memo
+value, it looks under each key a row one with it can have: a row's entry holds the key of its first 255
+characters, which begins with some of the first inline codes of the row's whole key - the codes of its
+characters, before the key's first end marker - and then that marker, so the cursor looks under each beginning of
+the value's inline codes followed by the marker, one short search each, and compares each row it finds whole, in
+an ascending index or a descending one. A row whose first 255 characters are all ones the key leaves out (emoji in
+General - Legacy, soft hyphens in General) has an entry of the marker alone, and is among them - and so is every
+zero-length value, which nothing in its entry tells from such a row. So what a Memo lookup reads grows with the rows
+whose value is a beginning of the one asked: among 20,000 rows of which half are zero-length and a quarter `ab`, a
+lookup of `abcde` read 428 pages, where a Text column's lookup reads two or three. A lookup through an index on a
+Text column of a value of 255 characters or fewer looks under its own key alone, as before, in an Access 97 file
+too. Asked for a Memo value or a Text value of more than 255 characters, an index in an Access 97 file, and a value
+whose key is not made, are not searched so: the cursor reads every entry of the index. Every way of asking in both
+orders tells apart the characters Access 97's keys take as one ([#182]): U+0001 and U+0002, a line break of CR LF
+and of CR CR, a hyphen and a dash.
+
+In an Access 97 file, a Text column's values are equal when their keys in Access 97's General order are, in the
+file's code page ([Text in a code page](file-formats.md#text-in-a-code-page)), as Jet's index takes them ([#167]):
+`'abc'` is `'ABC'`, `'ß'` is `'ss'`, `'Æ'` is `'AE'`, `'²'` is `'2'`, `'a-b'` is `'a–b'` and `'a—b'`, `'it's'` is
+`'it’s'`, a space is a tab and a no-break space, a line break's CR is its LF, and `'pad'` is `'pad   '`; `'e'` is
+not `'é'`.
+With code page 1251, `'МОСКВА'` is `'Москва'` and `'ЧАЙ'` is `'Чай'`, but `'чай'` is not, nor `'ёлки'` `'Ёлки'`: Jet
+keys the bytes of 1251 with the codes they have in 1252, where Ч and ч are × and ÷. Measured with Jet 4.0 and ACE
+12, through DAO's Seek and an `=` on an indexed column (`tools/access97-text-equality.ps1`). A cursor over the table
+finds the same rows, where Jet's `=` on a column with no index answers otherwise: there, a dash, a quote, a tab or a
+line break is only itself, and in 1251 a letter is one with its other case, `'чай'` with `'Чай'`. A value longer
+than the column holds is compared as any other ([#180]): `'PAD   '` finds a Text(5) column's `'pad'` and `'SSA'` a
+Text(2) column's `'ßa'`, as Jet 4.0 and ACE 12 find them by Seek and by `=`. As in later formats, the whole value is
+compared past 255 characters, as ACE 12's Seek compares it: a 255-character value is found by itself with spaces
+after it, and not by itself and `'zzz'`. Jet 4.0's Seek refuses a value of more than 255 characters - characters,
+not bytes, in code page 932 too - and the `=` on an indexed column compares the first 255 only, in both engines
+([Differences](differences.md#where-this-library-and-java-jackcess-differ)). Jet keys the control characters alike,
+and a line break of CR LF as one of CR CR, so a lookup of U+0002 finds the first row of that key, which may hold
+U+0001, and one of U+0002 and `x` the row of U+0001 and `x`, as DAO's Seek finds them ([#182]). In a Memo column,
+whose equality was not measured, and for a value with a character the code page has not, text is equal when it is
+the same text.
 
 ### Numbers
 
@@ -288,3 +336,8 @@ where Jackcess finds one.
 [#81]: https://github.com/markmario/jackcess-dotnet/issues/81
 [#141]: https://github.com/markmario/jackcess-dotnet/issues/141
 [#143]: https://github.com/markmario/jackcess-dotnet/issues/143
+[#167]: https://github.com/markmario/jackcess-dotnet/issues/167
+[#179]: https://github.com/markmario/jackcess-dotnet/issues/179
+[#180]: https://github.com/markmario/jackcess-dotnet/issues/180
+[#182]: https://github.com/markmario/jackcess-dotnet/issues/182
+[#186]: https://github.com/markmario/jackcess-dotnet/issues/186

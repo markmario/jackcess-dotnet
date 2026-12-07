@@ -10,9 +10,11 @@ namespace JackcessDotNet;
 /// <item>Text is equal as its column's sort order has it, which is what Access's <c>=</c> and a unique index go
 /// by (measured in General - Legacy and General: 'abc' is 'ABC', 'a' is 'a ' with a space after it, 'ss' is
 /// 'ß'; 'e' is not 'é', and '7' is not '007'): two values are equal when their index keys are, in the orders
-/// whose keys this library writes. Where no key is made - a sort order this library does not write, Access 97's
-/// among them, a character Access keys by its neighbours - text is equal when it is the same text, character
-/// for character. A text column is looked in for text and nothing else: a number looked for is the text that
+/// whose keys this library writes - the keys of the whole values, not of their first 255 characters only, as an
+/// index entry's is (#179) - and in an Access 97 file's Text column, as Jet's index has them (#167). Where no
+/// key is made - a sort order this library does not write, a character Access keys by its neighbours, a character
+/// an Access 97 file's code page has not - and in an Access 97 file's Memo column, text is equal when it is the same
+/// text, character for character. A text column is looked in for text and nothing else: a number looked for is the text that
 /// writes it, and text is never read as a number.</item>
 /// <item>A number is equal to a number of another type that is exactly the same number (#49): a Byte, Integer,
 /// Long or Large Number column's 5 for a caller's 5L, 5m or 5.0, and for no number that is not that whole number
@@ -93,15 +95,37 @@ internal static class ValueMatch
     }
 
     /// <summary>
-    /// Whether two values of a text column are equal as the column's sort order has it; as the same text where no
-    /// key is made, and in Access 97's order, whose keys are made to search its files' indexes but whose equality
-    /// was not measured, and whose key leaves some characters out altogether (a line break among them).
+    /// Whether two values of a text column are equal as the column's sort order has it: the keys of the whole values,
+    /// their trailing spaces dropped, are one (<see cref="TextIndexCodes.WholeKey"/>). As ACE 16's <c>=</c> on a column
+    /// without an index answered in General and General - Legacy for the values measured, and DAO's Seek on a Text
+    /// column's index (tools/ace-long-text-equality.ps1, #179), a value that is a row's in its first 255 characters and
+    /// differs after them is not that row's, where ACE's Seek on a Memo's index and its <c>=</c> on an indexed column
+    /// answer otherwise (docs/cursors-and-rows.md#text). That <c>=</c> does not always go by the key, as this does: in
+    /// General it took 'abc' as one with an emoji and 'abc', which General's key keeps apart (#186). In an Access 97 file that is so for a Text column, as Jet's index
+    /// takes its values (#167), with the keys of Access 97's General order in the file's code page: measured with Jet
+    /// 4.0 and ACE 12 in code pages 1252, 1251 and 932 (tools/access97-text-equality.ps1), where Jet's <c>=</c> without
+    /// an index compares otherwise. A value longer than its column holds is compared as any other (#180): 'pad' and
+    /// three spaces is a Text(5) column's 'pad', and 'ssa' a Text(2) column's 'ßa', for Seek and both forms of
+    /// <c>=</c> in both engines. Past 255 characters - the limit in code page 932 too, not 255 bytes - ACE 12's Seek
+    /// compares the whole value, as here, where Jet 4.0's refuses the value. A Memo column of such a file, whose
+    /// equality was not measured, and text whose key is not made, is equal when it is the same text.
+    /// In a later format, two values of 255 characters or fewer are compared by their entries' keys, which are their
+    /// whole keys, and only a longer one has its whole key made; an Access 97 key is cut at 255 bytes, which in a code
+    /// page of two bytes a character is fewer characters.
     /// </summary>
     private static bool SameText(Column column, string stored, string asked)
     {
-        if (!column.SortOrder.IsAccess97General
-            && TextIndexCodes.For(column.SortOrder) is { } codes && codes.CanEncode(stored) && codes.CanEncode(asked))
-            return codes.Encode(stored, ascending: true).AsSpan().SequenceEqual(codes.Encode(asked, ascending: true));
+        bool access97 = column.SortOrder.IsAccess97General;
+        if ((column.DataType == DataType.Text || !access97) && TextIndexCodes.For(column.SortOrder) is { } codes)
+        {
+            if (!access97 && stored.Length <= 255 && asked.Length <= 255)
+            {
+                if (codes.CanEncode(stored) && codes.CanEncode(asked))
+                    return codes.Encode(stored, ascending: true).AsSpan().SequenceEqual(codes.Encode(asked, ascending: true));
+            }
+            else if (codes.WholeKey(stored) is { } held && codes.WholeKey(asked) is { } wanted)
+                return held.AsSpan().SequenceEqual(wanted);
+        }
         return string.Equals(stored, asked, StringComparison.Ordinal);
     }
 

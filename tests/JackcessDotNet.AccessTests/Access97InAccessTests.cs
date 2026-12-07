@@ -63,9 +63,11 @@ namespace JackcessDotNet.AccessTests
 
         /// <summary>
         /// ACE keys every character of the code page alone, every pair of them, and 5,000 values of 3 to 12 of
-        /// them, in an Access 97 file it makes; the engine then finds each of the 70,000 through the index. It
-        /// finds a value only where the key it makes is the key ACE wrote - a cursor that has an index to look in
-        /// does not read the table - and reading the table for each would take hours, not the minutes allowed.
+        /// them, in an Access 97 file it makes; the engine then finds each of the 70,000 through the index, and
+        /// finds the row ACE's Seek finds for it: the first of the rows whose key is the value's, which for a value
+        /// Jet keys as it keys another (U+0002 as U+0001) is not always the value's own row (#182). It finds a value
+        /// only where the key it makes is the key ACE wrote - a cursor that has an index to look in does not read
+        /// the table - and reading the table for each would take hours, not the minutes allowed.
         /// </summary>
         [Fact]
         public void the_engine_finds_through_the_index_every_value_ace_keyed_in_an_access_97_file()
@@ -79,6 +81,7 @@ namespace JackcessDotNet.AccessTests
             for (var i = 0; i < 5000; i++)
                 values.Add(string.Concat(Enumerable.Range(0, random.Next(3, 13)).Select(_ => characters[random.Next(characters.Count)])));
             values = values.Distinct(StringComparer.Ordinal).ToList();
+            var sought = new int[values.Count];
 
             dynamic dbe = Dao.Engine;
             try
@@ -101,6 +104,21 @@ namespace JackcessDotNet.AccessTests
                         }
                     }
                     finally { rs.Close(); }
+
+                    // The row ACE's Seek finds for each value: the first of the rows whose key is the value's. Values
+                    // Jet keys alike - U+0001 and U+0002, a line break of CR LF and of CR CR - are one to it (#182).
+                    rs = db.OpenRecordset("K", 1 /* dbOpenTable */);
+                    try
+                    {
+                        rs.Index = "ByText";
+                        dynamic number = rs.Fields["N"];
+                        for (var i = 0; i < values.Count; i++)
+                        {
+                            rs.Seek("=", values[i]);
+                            sought[i] = (bool)rs.NoMatch ? -1 : (int)number.Value;
+                        }
+                    }
+                    finally { rs.Close(); }
                 }
                 finally { db.Close(); }
             }
@@ -117,14 +135,9 @@ namespace JackcessDotNet.AccessTests
                 for (var i = 0; i < values.Count; i++)
                 {
                     var row = cursor.FindRow("T", values[i]);
-                    // A cursor takes a text for another that reads as the same number (the engine's #49): asked
-                    // for a tab and 0 it may come back with the row of a line feed and 0, which the index, where
-                    // the two have one key, rightly led it to. That row is let pass here; no other is.
-                    decimal asked, got;
-                    var sameNumber = row != null
-                        && decimal.TryParse(values[i], out asked) && decimal.TryParse((string)row["T"], out got) && asked == got;
-                    if (row == null || !(Equals(row["N"], i) || sameNumber))
-                        notFound.Add(shown(values[i]) + " (row " + i + "): found " + (row == null ? "nothing" : "row " + row["N"] + ", " + shown((string)row["T"])));
+                    if (row == null || !Equals(row["N"], sought[i]))
+                        notFound.Add(shown(values[i]) + " (row " + i + "): found " + (row == null ? "nothing" : "row " + row["N"] + ", " + shown((string)row["T"]))
+                            + "; ACE's Seek found row " + sought[i]);
                 }
             }
             clock.Stop();
@@ -168,11 +181,16 @@ namespace JackcessDotNet.AccessTests
                     {
                         var column = index.Columns[0].Column.Name;
                         var texts = table.Rows.Select(row => row[column] as string).Where(text => text != null).Distinct(StringComparer.Ordinal).ToList();
+                        var sought = SeekEach(path, name, index.Name, column, texts);
                         var cursor = table.CreateIndexCursor(index.Name);
                         for (var i = 0; i < texts.Count; i++)
                         {
+                            // The row found holds the text ACE's Seek finds for it: the text itself, or another Jet
+                            // keys alike and puts first, as 'AA\r\rAA' is 'AA\r\nAA' (#182).
                             var found = cursor.FindRow(column, texts[i]);
-                            Assert.True(found != null && Equals(found[column], texts[i]), file + "/" + name + "/" + index.Name + ": the engine does not find '" + texts[i] + "'");
+                            Assert.True(found != null && Equals(found[column], sought[i]),
+                                file + "/" + name + "/" + index.Name + ": the engine finds " + (found == null ? "nothing" : "'" + found[column] + "'")
+                                + " for '" + texts[i] + "', ACE's Seek '" + sought[i] + "'");
                             lookups++;
 
                             if (i % 25 != 0) continue;
@@ -189,6 +207,34 @@ namespace JackcessDotNet.AccessTests
 
             if (file == "indexCodesV1997.mdb")
                 Assert.True(lookups > 1000 && asked > 40, file + ": " + lookups + " rows looked for, " + asked + " asked of ACE");
+        }
+
+        /// <summary>The text of the row DAO's Seek finds for each of <paramref name="texts"/> through the index, or null.</summary>
+        private static string[] SeekEach(string path, string table, string index, string column, IReadOnlyList<string> texts)
+        {
+            var found = new string[texts.Count];
+            dynamic dbe = Dao.Engine;
+            try
+            {
+                dynamic db = dbe.OpenDatabase(path, false, true);
+                try
+                {
+                    dynamic rs = db.OpenRecordset(table, 1 /* dbOpenTable */);
+                    try
+                    {
+                        rs.Index = index;
+                        for (var i = 0; i < texts.Count; i++)
+                        {
+                            rs.Seek("=", texts[i]);
+                            found[i] = (bool)rs.NoMatch ? null : rs.Fields[column].Value as string;
+                        }
+                    }
+                    finally { rs.Close(); }
+                }
+                finally { db.Close(); }
+            }
+            finally { Dao.Release(dbe); }
+            return found;
         }
     }
 }
