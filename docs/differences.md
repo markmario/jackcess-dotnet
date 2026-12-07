@@ -140,6 +140,13 @@ Where Access and Jackcess differ, Access is followed. Each of these is described
   for a Double one unit in the last place from it, and writes some numbers as text otherwise, which this
   library does not follow in a process of either bitness
   ([A bool, text or a date for a number](data-types.md#a-bool-text-or-a-date-for-a-number)).
+- **Text given for any number column** is read in the forms .NET reads in the current culture, and in two more that
+  Access reads - an exponent written with `d`, and white space such as a no-break space around the number - and
+  text Access refuses for an exponent past 1,073,741,819 either way, or for a zero past the column, is refused, where
+  Java Jackcess reads Java's forms. Some forms Access reads are refused here, such as `&H10` and white space between
+  a sign and the digits; and a zero is 0 in a Double or a Single, as 32-bit ACE stores it, where 64-bit ACE refuses
+  some and stores another number for others
+  ([A bool, text or a date for a number](data-types.md#a-bool-text-or-a-date-for-a-number), [#138]).
 - **A batch insert** goes in whole or not at all, where Jackcess's `addRows` leaves the rows before a refused one
   in the table ([CHANGELOG](../CHANGELOG.md#added)).
 - **Cursors** have no column matchers of a caller's own (Jackcess's `ColumnMatcher`), and do not find a null by
@@ -192,6 +199,7 @@ an import makes a Large Number only in a format that has one, as Java Jackcess d
 [#28]: https://github.com/markmario/jackcess-dotnet/issues/28
 [#32]: https://github.com/markmario/jackcess-dotnet/issues/32
 [#58]: https://github.com/markmario/jackcess-dotnet/issues/58
+[#138]: https://github.com/markmario/jackcess-dotnet/issues/138
 [#179]: https://github.com/markmario/jackcess-dotnet/issues/179
 [#180]: https://github.com/markmario/jackcess-dotnet/issues/180
 [#186]: https://github.com/markmario/jackcess-dotnet/issues/186
