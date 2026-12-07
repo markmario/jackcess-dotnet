@@ -537,12 +537,13 @@ public sealed class Access97ReadTests
     /// with "a" and a no-break space and "b".
     /// </summary>
     [Theory]
-    [InlineData(1252, 75)]
-    [InlineData(1253, 105)]
-    [InlineData(1251, 66)]
+    [InlineData(1252, 90)]
+    [InlineData(1253, 129)]
+    [InlineData(1251, 75)]
     [InlineData(1250, 57)]
     [InlineData(1257, 48)]
     [InlineData(1256, 21)]
+    [InlineData(1254, 24)]
     public void A_name_of_an_Access_97_file_finds_what_DAO_finds_by_it(int codePage, int asked)
     {
         var dao = File.ReadAllLines(Asset("access97-names.tsv"), System.Text.Encoding.UTF8)

@@ -111,12 +111,14 @@ and the two definitions hold the same index slots.
     the index keys of Access 97's General order of its bytes in the file's code page, as SQL finds a table (`Straße`
     and `STRASSE`, `a-b` and `a–b`), and without regard to case, as DAO's TableDefs finds one (`Πόλεις` and
     `ΠΌΛΕΙς` in code page 1253, `Чай` and `чай` in 1251, which those keys keep apart; `à` and `À` in 1256, which has
-    no `À`; but not the micro sign `µ` and `μ` or `Μ`, nor `ƒ` and `Ƒ`). A name in another case is found before one
+    no `À`; but not the micro sign `µ` and `μ` or `Μ`, nor `ƒ` and `Ƒ`, nor `ı` and `I` in 1254, nor a character of
+    no code page whose upper case .NET makes a letter of one, `ſ` and `S`, `ϐ` and `Β`; the upper case is the same on
+    every target). A name in another case is found before one
     of the same key, as TableDefs found `Ί` and not `ss` by `ί`. A column's or an index's name by General - Legacy's
     keys, as DAO's Fields and Indexes find one (`xÞ` and `xTH`, `Æra` and `AEra`), and not by Access 97's, by which
     `a-b` is `a–b` and `a b` is `a` and a no-break space and `b`, which no lookup of DAO's finds a column by; its SQL
     found fewer columns than Fields, and none that Fields did not.
-    Measured with Jet 4.0 and ACE 12 in code pages 1252, 1253, 1251, 1250, 1257 and 1256
+    Measured with Jet 4.0 and ACE 12 in code pages 1252, 1253, 1251, 1250, 1257, 1256 and 1254
     (`tools/access97-name-lookup.ps1`). The code page is the one the file is opened in
     ([Text in a code page](file-formats.md#text-in-a-code-page)).
 - **Measured.** DAO 16 and Jet 4.0 were asked about 18,140 pairs of names, as field, table and index names, in a

@@ -47,6 +47,36 @@ public sealed class ObjectNameTests : IDisposable
 
     private static readonly string[] Kinds = { "fields", "tables", "indexes" };
 
+    /// <summary>
+    /// The upper case an Access 97 file's table names are compared by is the same on every target (#176): a hash of it
+    /// over every character of the Basic Multilingual Plane is one number on .NET and .NET Framework, whose invariant
+    /// upper cases differ for some characters.
+    /// </summary>
+    [Fact]
+    public void The_upper_case_of_an_Access_97_table_name_is_the_same_on_every_target()
+    {
+        var every = new char[0x10000];
+        for (int i = 0; i < every.Length; i++) every[i] = (char)i;
+        string upper = ObjectNames.NameKey.UpperCase(new string(every));
+        uint hash = 2166136261;
+        foreach (char c in upper) hash = (hash ^ c) * 16777619;
+        Assert.Equal(EveryUpperCaseHash, hash);
+    }
+
+    private const uint EveryUpperCaseHash = 1025073906;
+
+    /// <summary>
+    /// A lookup of an Access 97 table's name takes a name in another case before one of the same key: in a file of
+    /// code page 1253 holding tables ss and Ί, DAO's TableDefs found Ί by ί, whose byte is ß's (#176).
+    /// </summary>
+    [Fact]
+    public void An_Access_97_table_is_found_in_another_case_before_by_its_key()
+    {
+        var rule = ObjectNames.Access97In(1253, columns: false);
+        Assert.Equal(1, rule.Find(new[] { "gtss", "gtΊ" }, "gtί"));
+        Assert.Equal(0, rule.Find(new[] { "gtss", "gtx" }, "gtί"));
+    }
+
     // Each line: the two names in hex, what makes them a pair, and for each order DAO's verdict as a field, a table and
     // an index name: 1 one (the second refused), c two that DAO's own lookups then confuse, 2 two, - not asked.
     [Fact]

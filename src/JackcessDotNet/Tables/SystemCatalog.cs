@@ -252,37 +252,20 @@ internal sealed class SystemCatalog
     internal bool IsAnEarlierVersionsTable(int tdefPage)
         => FindRow((id, _, _, type) => id == tdefPage && type == JetFormat.CatalogTypeTable) is { ByAnEarlierVersion: true };
 
-    // The table whose name Access takes as one with tableName, for a name no table has exactly: where names are compared
-    // without regard to case (an Access 97 file's, #176), the first that is it in another case; then the first by the
-    // catalog's index key, and then the first at all (ObjectNames.Find).
+    // The table whose name Access takes as one with tableName, for a name no table has exactly, as ObjectNames.Find
+    // finds a name (ObjectNames.Lookup): where names are compared without regard to case (an Access 97 file's, #176),
+    // the first that is it in another case; then the first by the catalog's index key, and then the first at all.
     private CatalogRow? FindByRule(string tableName)
     {
-        var names = Names;
-        var key   = names.KeyOf(tableName);
-        string? firstOneWith = null;
-        if (names.ComparesCase)
-        {
-            string? firstByKey = null;
-            return FindRow((_, name, _, type) =>
-                   {
-                       if (type != JetFormat.CatalogTypeTable || name is null) return false;
-                       var other = names.KeyOf(name);
-                       if (key.HasCaseOf(other)) return true;
-                       if (firstByKey is null && key.HasIndexKeyOf(other)) firstByKey = name;
-                       if (firstOneWith is null && key.IsOneWith(other)) firstOneWith = name;
-                       return false;
-                   })
-                ?? ((firstByKey ?? firstOneWith) is { } then ? FindRow((_, name, _, type) => type == JetFormat.CatalogTypeTable && name == then) : null);
-        }
+        var lookup = new ObjectNames.Lookup(Names, tableName);
+        var tables = new List<string>();
         return FindRow((_, name, _, type) =>
                {
                    if (type != JetFormat.CatalogTypeTable || name is null) return false;
-                   var other = names.KeyOf(name);
-                   if (key.HasIndexKeyOf(other)) return true;
-                   if (firstOneWith is null && key.IsOneWith(other)) firstOneWith = name;
-                   return false;
+                   tables.Add(name);
+                   return lookup.Offer(name, tables.Count - 1);
                })
-            ?? (firstOneWith is null ? null : FindRow((_, name, _, type) => type == JetFormat.CatalogTypeTable && name == firstOneWith));
+            ?? (lookup.Then is >= 0 and var at ? FindRow((_, name, _, type) => type == JetFormat.CatalogTypeTable && name == tables[at]) : null);
     }
 
     // A row of the catalog as a scan found it; ReadProperties reads its LvProp from the bytes the scan read.

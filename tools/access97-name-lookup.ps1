@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-    Makes one Access 97 file of tables, columns and indexes named in code pages 1252, 1253, 1251, 1250, 1257 and 1256,
-    and records which names Jet 4.0's and ACE 12's DAO find each by, in a process of each of those code pages.
+    Makes one Access 97 file of tables, columns and indexes named in code pages 1252, 1253, 1251, 1250, 1257, 1256
+    and 1254, and records which names Jet 4.0's and ACE 12's DAO find each by, in a process of each of those code
+    pages.
 
 .DESCRIPTION
     DAO's name lookup in an Access 97 file was found to take as one names whose keys in Access 97's General order
@@ -11,10 +12,11 @@
 
     A small 32-bit .NET Framework program is built once for each code page, with the code page's locale in its
     manifest (as tools/access97-code-page-fixture.ps1 does): Legacy, the machine's own, for 1252, el-GR for 1253,
-    ru-RU for 1251, pl-PL for 1250, lt-LT for 1257 and ar-SA for 1256. DAO 3.6 (Jet 4.0) makes access97-names.mdb in Access 97's
+    ru-RU for 1251, pl-PL for 1250, lt-LT for 1257, ar-SA for 1256 and tr-TR
+    for 1254. DAO 3.6 (Jet 4.0) makes access97-names.mdb in Access 97's
     format (dbVersion30) and General order in the first, and each program in turn adds its names: for each name, a
     table of that name with a Text(10) column of that name and an index of that name on it. Each name starts with a
-    letter of its code page's own (w, g, r, c, l, z), so that no two code pages' names are one. Then each program, with
+    letter of its code page's own (w, g, r, c, l, z, k), so that no two code pages' names are one. Then each program, with
     Jet 4.0's DAO and with ACE 12's, looks each table up in TableDefs, its column in the table's Fields and its index
     in its Indexes, by the name and by the other forms of it below, and asks for the table and the column in SQL.
 
@@ -32,7 +34,9 @@
         ŗīga in 1257 - the bytes of each of those pairs are not a case pair in 1252 - and à is À in 1256, which has
         no À. Nothing else: not Straße and STRASSE, a-b and a–b, Æra and AEra, a b and a with a no-break space, nor a
         letter and its unaccented letter; nor the micro sign µ and μ or Μ in 1253, which has all three, nor µ and Μ
-        in 1252, nor ƒ and Ƒ. With tables ss and Ί in 1253, TableDefs found Ί by ί: the other case, and not the name
+        in 1252, nor ƒ and Ƒ; nor in 1254 the dotless ı and I, nor the dotted İ and i; nor letters of no code page
+        whose upper case .NET makes a letter of one: ſ and S in 1252, ϐ and Β, ϖ and Π, U+1FBE and U+0345 and Ι in
+        1253, U+1C80 and В in 1251. It took ÿ as Ÿ in 1252. With tables ss and Ί in 1253, TableDefs found Ί by ί: the other case, and not the name
         of ί's byte's key (ß's).
       - SQL's FROM takes a table's name as one with another of the same key in Access 97's General order of its
         bytes, read as code page 1252: Straße is STRASSE, a-b is a–b and a—b, a b is a with a no-break space, and
@@ -96,6 +100,11 @@ static class Names
                 // for ί, the byte of ß), and neither of the name itself: which one does each lookup find?
                 ("gtss",    new[] { "gtί" }),
                 ("gtΊ",     new[] { "gtί" }),
+                // Characters of no code page whose upper case .NET makes a letter of 1253: ϐ, ϖ, ι (U+1FBE) and
+                // the combining ypogegrammeni (U+0345).
+                ("gΒa",     new[] { "g\u03D0a" }),
+                ("gΠb",     new[] { "g\u03D6b" }),
+                ("gΙc",     new[] { "g\u1FBEc", "g\u0345c", "gιc" }),
             };
             case "1251": return new[]
             {
@@ -105,6 +114,8 @@ static class Names
                 ("rЇжак",   new[] { "rїжак", "rЇЖАК", "rІжак" }),
                 ("rа-б",    new[] { "rа–б", "rА—Б", "rаб" }),
                 ("rя",      new[] { "rss", "rЯ" }),
+                // U+1C80, a form of в in no code page, whose upper case .NET makes В.
+                ("rВa",     new[] { "r\u1C80a", "rвa" }),
             };
             case "1250": return new[]
             {
@@ -124,6 +135,15 @@ static class Names
                 ("wxµ",   new[] { "wxΜ", "wxM", "wxμ" }),
                 ("wƒa",   new[] { "wƑa", "wFa", "wfa" }),
                 ("wa b",    new[] { "wa b", "wA B" }),
+                // ſ, in no code page, whose upper case .NET makes S; and ÿ, whose upper case Ÿ is in 1252.
+                ("wSa",     new[] { "w\u017Fa", "wsa" }),
+                ("wÿb",     new[] { "wŸb" }),
+            };
+            case "1254": return new[]
+            {
+                // The dotless ı and the dotted İ, and the other i and I.
+                ("kıb",     new[] { "kIb", "kib", "kİb" }),
+                ("kic",     new[] { "kİc", "kIc", "kıc" }),
             };
             case "1256": return new[]
             {
@@ -245,7 +265,7 @@ $manifest = @'
 </assembly>
 '@
 
-$codePages = [ordered]@{ '1252' = 'Legacy'; '1253' = 'el-GR'; '1251' = 'ru-RU'; '1250' = 'pl-PL'; '1257' = 'lt-LT'; '1256' = 'ar-SA' }
+$codePages = [ordered]@{ '1252' = 'Legacy'; '1253' = 'el-GR'; '1251' = 'ru-RU'; '1250' = 'pl-PL'; '1257' = 'lt-LT'; '1256' = 'ar-SA'; '1254' = 'tr-TR' }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('access97-name-lookup-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $work | Out-Null
 try {

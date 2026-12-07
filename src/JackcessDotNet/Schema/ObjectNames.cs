@@ -112,9 +112,6 @@ internal sealed class ObjectNames
     private readonly ObjectNames? _alsoBy;
     private readonly bool _byCase;
 
-    /// <summary>Whether names are also compared without regard to case: an Access 97 file's tables' (#176).</summary>
-    internal bool ComparesCase => _byCase;
-
     // The keys of the names compared lately, by the name exactly: a table's columns are looked up row after row, and the
     // catalog's names scan after scan. A key is a few dozen bytes; the cache is emptied when it holds this many.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, NameKey> _keys = new(StringComparer.Ordinal);
@@ -155,18 +152,42 @@ internal sealed class ObjectNames
         for (int i = 0; i < names.Count; i++)
             if (names[i] == name) return i;
         if (names.Count == 0) return -1;
-        var key = KeyOf(name);
-        if (_byCase)
-            for (int i = 0; i < names.Count; i++)
-                if (key.HasCaseOf(KeyOf(names[i]))) return i;
-        int found = -1;
+        var lookup = new Lookup(this, name);
         for (int i = 0; i < names.Count; i++)
+            if (lookup.Offer(names[i], i)) return i;
+        return lookup.Then;
+    }
+
+    /// <summary>
+    /// A lookup of a name among names offered one at a time, in their order, when none is the name given exactly
+    /// (<see cref="Find"/>, and the catalog's scan for a table): the first offered that is it in another case, where
+    /// names are compared so, ends it; failing one, it is the first that is one with it by its index key - which ends
+    /// it where case is not compared - and then the first that is one with it at all.
+    /// </summary>
+    internal sealed class Lookup
+    {
+        private readonly ObjectNames _rule;
+        private readonly NameKey _key;
+        private int _byIndexKey = -1, _oneWith = -1;
+
+        internal Lookup(ObjectNames rule, string name)
         {
-            var other = KeyOf(names[i]);
-            if (key.HasIndexKeyOf(other)) return i;
-            if (found < 0 && key.IsOneWith(other)) found = i;
+            _rule = rule;
+            _key = rule.KeyOf(name);
         }
-        return found;
+
+        /// <summary>Whether <paramref name="name"/>, at <paramref name="at"/>, is the one found, the lookup ending at it.</summary>
+        internal bool Offer(string name, int at)
+        {
+            var other = _rule.KeyOf(name);
+            if (_rule._byCase ? _key.HasCaseOf(other) : _key.HasIndexKeyOf(other)) return true;
+            if (_byIndexKey < 0 && _rule._byCase && _key.HasIndexKeyOf(other)) _byIndexKey = at;
+            if (_oneWith < 0 && _key.IsOneWith(other)) _oneWith = at;
+            return false;
+        }
+
+        /// <summary>Where the name found is when no name offered ended the lookup, or -1.</summary>
+        internal int Then => _byIndexKey >= 0 ? _byIndexKey : _oneWith;
     }
 
     /// <summary>The first of <paramref name="names"/> that is one with an earlier one, and that earlier one; null when no two are one.</summary>
@@ -337,23 +358,43 @@ internal sealed class ObjectNames
 
         /// <summary>
         /// <paramref name="name"/> in upper case as DAO's TableDefs compares an Access 97 file's table names, the same on
-        /// every target (#176, tools/access97-name-lookup.ps1): each character as invariant upper case has it, but for
-        /// the final sigma ς, which is Σ - .NET Framework leaves it as it is - and for the micro sign µ and ƒ, which
-        /// stay as they are: DAO did not find µ by μ or Μ in 1253, nor ƒ by Ƒ in 1252, where .NET makes µ Μ. Upper case
-        /// outside the file's code page counts: with 1256, à was found by À, which 1256 has not.
+        /// every target (#176, tools/access97-name-lookup.ps1): each character of the scripts Windows' code pages have
+        /// (Folds) as invariant upper case has it where that upper case's lower case is the character again, and
+        /// otherwise as it is; the final sigma ς is Σ, and ƒ
+        /// stays ƒ. So the micro sign µ, the dotless ı, ſ, ϐ, ϖ, U+1FBE, U+0345 and U+1C80, whose upper cases are the
+        /// upper cases of other letters, stay as they are, as DAO took none of them as one with those letters - not µ
+        /// as μ or Μ in 1253, ı as I in 1254, ſ as S in 1252, ϐ as Β, ϖ as Π, U+1FBE or U+0345 as Ι in 1253, nor U+1C80
+        /// as В in 1251 - and .NET Framework, which leaves most of them as they are, gives the same answer as .NET.
+        /// DAO took ς as Σ and σ, and did not take ƒ as Ƒ. Upper case outside the file's code page counts: with 1256, à
+        /// was found by À, which 1256 has not.
         /// </summary>
-        private static string UpperCase(string name)
+        internal static string UpperCase(string name)
         {
             var upper = new char[name.Length];
             for (int i = 0; i < name.Length; i++)
                 upper[i] = name[i] switch
                 {
-                    '\u03C2'             => '\u03A3',
-                    '\u00B5' or '\u0192' => name[i],
-                    var c                => char.ToUpperInvariant(c),
+                    '\u03C2' => '\u03A3',
+                    '\u0192' => name[i],
+                    var c    => Folds(c) && char.ToUpperInvariant(c) is var up && char.ToLowerInvariant(up) == c ? up : c,
                 };
             return new string(upper);
         }
+
+        // The characters whose upper case is taken: those of the scripts Windows' code pages have letters of - Latin to
+        // U+024F, Greek and Cyrillic to U+04FF, the Roman numerals, the circled and the full-width letters - but for
+        // the three there (U+023F, U+0240, U+03F3) whose upper case .NET has and .NET Framework has not, so that the
+        // upper case is one string on every target. A character of no code page whose upper case is a letter of one
+        // stays as it is, as DAO did not take it as that letter (U+1C80, U+1FBE, U+0345).
+        private static bool Folds(char c) => c switch
+        {
+            <= '\u024F'                  => c is not ('\u023F' or '\u0240'),
+            >= '\u0370' and <= '\u04FF' => c != '\u03F3',
+            >= '\u2160' and <= '\u217F' => true,
+            >= '\u24B6' and <= '\u24E9' => true,
+            >= '\uFF21' and <= '\uFF5A' => true,
+            _                              => false,
+        };
 
         /// <summary>Whether this name's first reading has <paramref name="other"/>'s index key: a name the catalog's index takes as the same.</summary>
         internal bool HasIndexKeyOf(NameKey other)
