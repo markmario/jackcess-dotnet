@@ -455,8 +455,10 @@ public sealed class Access97ReadTests
     // and code page 1252. Assets/access97-cp936.mdb, access97-cp1250.mdb, access97-cp1253.mdb, access97-cp1258.mdb and
     // access97-cp932-password.mdb were made the same way by ACE 12 (32-bit DAO 12), of the files the script made in each
     // of Windows' other ANSI code pages: those were all read here as DAO read them, and these are kept, one of each kind.
-    // Jet 4.0's DAO, on each of two runs, failed to make or to reopen one of the files of 936, 949 and 950, a different
-    // one each time ("Not a valid password"), and read the others as ACE 12 did, line for line.
+    // Jet 4.0's DAO failed on all three files of 936, 949 and 950 on each of three runs: it made none of them ("Not a
+    // valid password"), but for one run that made 949's and could not read it again in 949. It did not list the tables
+    // of access97-cp932-password.mdb in a process of code page 1252 (its table's name holds the byte 0x5C, and Jet
+    // reported no object named ''), which ACE 12 lists.
 
     /// <summary>The lines DAO read of the fixture with <paramref name="codePage"/>, each without the code page that leads it.</summary>
     private static List<string[]> AsDaoRead(string fixture, int codePage)
@@ -602,10 +604,10 @@ public sealed class Access97ReadTests
     [InlineData("cp936", 1252, 9, 6)]
     [InlineData("cp1250", 1250, 9, 21)]
     [InlineData("cp1250", 1252, 9, 15)]
-    [InlineData("cp1253", 1253, 9, 16)]
+    [InlineData("cp1253", 1253, 9, 18)]
     [InlineData("cp1253", 1252, 9, 6)]
-    [InlineData("cp1258", 1258, 9, 6)]
-    [InlineData("cp1258", 1252, 9, 6)]
+    [InlineData("cp1258", 1258, 9, 22)]
+    [InlineData("cp1258", 1252, 9, 5)]
     public void Text_of_an_Access_97_file_is_found_through_its_index_as_DAO_found_it_with_the_code_page_it_is_opened_in(string fixture, int codePage, int compared, int looked)
     {
         var dao = AsDaoRead(fixture, codePage);
@@ -622,8 +624,9 @@ public sealed class Access97ReadTests
         {
             object?[] values = { Value(RowAt(table, pointer), index.Columns[0]) };
             entries++;
-            // A value whose key is not made: in 936 and 950, one with ?, which those code pages also read two bytes they
-            // have no character for as. DAO wrote "naïve" as "na?ve" in 936. How many are keyed is pinned, so that a
+            // A value whose key is not made: in 936, 949 and 950, one with ?, which those code pages also read two bytes
+            // they have no character for as (A_character_of_more_than_one_form_of_bytes_is_not_searched_through_an_Access_97_index).
+            // DAO wrote "naïve" as "na?ve" in 936. How many are keyed is pinned, so that a
             // change that made fewer keys would not pass by comparing fewer.
             if (!IndexKeys.CanEncode(index.Columns[0].Column, values[0])) continue;
             Assert.Equal(Convert.ToHexString(key), Convert.ToHexString(IndexKeys.Encode(index.Columns, values)));
@@ -797,6 +800,17 @@ public sealed class Access97ReadTests
         }
         Assert.True(codes.CanEncode("東京"));
 
+        // How many, as .NET reads each code page, the same on every target: in 932, 397 with ・, which 932 reads any two
+        // bytes it has no character for as; in 936 and 949 ?, for the same reason; in 950 ? and ten more.
+        Assert.Equal(397, TextIndexCodes.CharactersOfManyForms(cp932).Count);
+        Assert.Contains('・', TextIndexCodes.CharactersOfManyForms(cp932));
+        foreach (var (codePage, count) in new[] { (936, 1), (949, 1), (950, 11) })
+        {
+            var forms = TextIndexCodes.CharactersOfManyForms(System.Text.Encoding.GetEncoding(codePage));
+            Assert.Equal(count, forms.Count);
+            Assert.Contains('?', forms);
+        }
+
         using var db = OpenInCodePage("cp932", 932);
         var table = db.GetTable(db.GetTableNames().Single());
         var index = table.Indexes.Single(ix => ix.Columns.Count == 1 && ix.Columns[0].Column.DataType == DataType.Text);
@@ -816,6 +830,14 @@ public sealed class Access97ReadTests
     [InlineData("cp1251", 1252, 6)]
     [InlineData("cp932", 932, 11)]
     [InlineData("cp932", 1252, 4)]
+    [InlineData("cp936", 936, 13)]
+    [InlineData("cp936", 1252, 6)]
+    [InlineData("cp1250", 1250, 21)]
+    [InlineData("cp1250", 1252, 15)]
+    [InlineData("cp1253", 1253, 18)]
+    [InlineData("cp1253", 1252, 6)]
+    [InlineData("cp1258", 1258, 22)]
+    [InlineData("cp1258", 1252, 5)]
     public void A_lookup_in_an_Access_97_file_finds_the_row_DAOs_Seek_found(string fixture, int codePage, int looked)
     {
         using var db = OpenInCodePage(fixture, codePage);

@@ -37,6 +37,8 @@
 1253	seek	Abc	9
 1253	seek	ABC	9
 1253	seek	abc	9
+1253	seek	Σ	-
+1253	seek	σ	-
 1252	table	Ðüëåéò
 1252	column	Ðüëåéò	Id
 1252	column	Ðüëåéò	¼íïìá
@@ -75,3 +77,5 @@
 1252	seek	Abc	9
 1252	seek	ABC	9
 1252	seek	abc	9
+1252	seek	Σ	-
+1252	seek	σ	-
