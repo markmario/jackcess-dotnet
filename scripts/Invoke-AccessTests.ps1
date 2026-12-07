@@ -73,13 +73,21 @@
 #
 # The redistributable can also hang: a DAO or OLE DB call that never returns. A process that runs far longer than its
 # number (five times it, and at least ten minutes) is ended and counted as one that died inside the engine, so it is run
-# again, up to twice; a test that truly never ends still fails, on its third attempt.
+# again, up to twice; a test that truly never ends still fails, on its third attempt. -MinimumLimit raises the "at least"
+# from 600 s: the numbers are the redistributable's, and another engine can take far longer over the same piece (CI's job
+# with Microsoft 365's Access Runtime, where AccdbFormatsInAccessTests took 303 s of samples against the table's 17).
 #
 # -ProcessorsEach keeps each process to that many logical processors of its own (0, the default, leaves them all): the
 # redistributable's deaths are in its own threads, and CI gives each process one processor.
 #
 # -X86 runs the 32-bit build (dotnet build tests/JackcessDotNet.AccessTests -c Release -p:TestX86=true, in
 # bin\Release-x86), against the 32-bit Access engine, rather than the 64-bit one.
+#
+# -OnlyClasses runs only the pieces of the test classes named, and checks that every test of theirs ran. CI's job with
+# Microsoft 365's Access Runtime runs so the classes whose tests need Large Number or Date/Time Extended columns (#155).
+# A row of a timing table for a piece of another class is no stale row there, so none is warned of. Several classes are
+# an array where the script is called from PowerShell (-OnlyClasses A, B), or one string with commas between them, which
+# is what pwsh -File passes (-OnlyClasses A,B).
 param(
     [string] $TrxName = 'access-tests.trx',
     [ValidateRange(1, 64)] [int] $Shard = 1,
@@ -87,9 +95,17 @@ param(
     [ValidateRange(1, 8)] [int] $Parallel = 1,
     [ValidateRange(0, 64)] [int] $ProcessorsEach = 0,
     [switch] $RequireTimings,
-    [switch] $X86
+    [switch] $X86,
+    [string[]] $OnlyClasses,
+    [ValidateRange(600, 7200)] [int] $MinimumLimit = 600
 )
 if ($Shard -gt $Shards) { throw "Shard $Shard of $Shards does not exist." }
+$OnlyClasses = @($OnlyClasses | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+# Given, it must name a class: an empty list would otherwise run every class, as though it had not been given.
+if ($PSBoundParameters.ContainsKey('OnlyClasses') -and -not $OnlyClasses.Count) {
+    Write-Host "::error::-OnlyClasses names no class."
+    exit 1
+}
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -370,6 +386,12 @@ foreach ($class in $classes) {
 }
 $covered = ($units | ForEach-Object { $_.Tests.Count } | Measure-Object -Sum).Sum
 if ($covered -ne $listed.Count) { throw "The pieces take $covered of the $($listed.Count) tests listed." }
+if ($OnlyClasses) {
+    $unknown = @($OnlyClasses | Where-Object { $classes -notcontains $_ })
+    if ($unknown.Count) { Write-Host "::error::-OnlyClasses names classes the tests do not have: $($unknown -join ', ')"; exit 1 }
+    $units = @($units | Where-Object { $OnlyClasses -contains $_.Name.Split('.')[0] })
+    Write-Host "Only the classes $($OnlyClasses -join ', '): $(($units | ForEach-Object { $_.Tests.Count } | Measure-Object -Sum).Sum) tests in $($units.Count) pieces."
+}
 
 # A 32-bit run is balanced by its own numbers, of the samples, which CI runs there whatever the event.
 $seconds = if ($X86) { $table.x86 } else { $table[$mode] }
@@ -385,7 +407,7 @@ foreach ($unit in $units) {
 }
 # Every row of any table that is no piece of this run - a class or piece renamed or gone - and the tables it is in.
 $stale = [ordered]@{}
-foreach ($t in 'samples', 'full', 'x86') {
+foreach ($t in @('samples', 'full', 'x86' | Where-Object { -not $OnlyClasses })) {
     foreach ($name in @($table[$t].Keys | Sort-Object)) {
         if ($units | Where-Object Name -eq $name) { continue }
         if (-not $stale.Contains($name)) { $stale[$name] = [System.Collections.Generic.List[string]]::new() }
@@ -508,7 +530,7 @@ function Start-Unit($entry) {
     }
     $running.Add([pscustomobject]@{
         Entry = $entry; Temp = $temp; Report = "$report.xml"; Output = [System.Collections.Generic.List[string]]::new(); Slot = $slot
-        Clock = [Diagnostics.Stopwatch]::StartNew(); Process = $process; Limit = [math]::Max(600, 5 * (Get-Seconds $unit.Name)); Hung = $false
+        Clock = [Diagnostics.Stopwatch]::StartNew(); Process = $process; Limit = [math]::Max($MinimumLimit, 5 * (Get-Seconds $unit.Name)); Hung = $false
     })
 }
 
