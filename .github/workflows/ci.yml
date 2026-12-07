@@ -814,15 +814,16 @@ jobs:
     needs: [build, frameworks, linux, macos, access-build, access-tests, access-runtime]
     runs-on: ubuntu-latest
     steps:
-      # access-runtime runs only where access-runtime's comment says, and
-      # passes here skipped, as the 32-bit shards are absent; run, it must pass.
+      # Every job in needs, read from needs itself, so that one added there is
+      # checked too: each must have succeeded, but for access-runtime, which runs
+      # only where its comment says and passes here skipped; run, it must pass.
       - name: The build, every framework, Linux, macOS and the Access referee tests passed
         env:
-          RESULTS: ${{ needs.build.result }} ${{ needs.frameworks.result }} ${{ needs.linux.result }} ${{ needs.macos.result }} ${{ needs.access-build.result }} ${{ needs.access-tests.result }}
-          RUNTIME: ${{ needs.access-runtime.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "Results: $RESULTS; access-runtime: $RUNTIME"
-          for result in $RESULTS; do
-            if [ "$result" != "success" ]; then exit 1; fi
-          done
-          if [ "$RUNTIME" != "success" ] && [ "$RUNTIME" != "skipped" ]; then exit 1; fi
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          count=$(jq 'length' <<<"$NEEDS")
+          if [ "$count" -lt 1 ]; then echo "No job's result was given."; exit 1; fi
+          failed=$(jq -r 'to_entries[] | select(.value.result != "success" and (.key != "access-runtime" or .value.result != "skipped")) | .key' <<<"$NEEDS")
+          if [ -n "$failed" ]; then echo "Not passed: $failed"; exit 1; fi
+          echo "All $count passed."
