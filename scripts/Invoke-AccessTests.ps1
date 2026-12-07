@@ -230,8 +230,9 @@ $table = @{
         'SortOrdersInAccessTests.WalkPortuguese' = 9; TextMarkerInAccessTests = 4; ValuesAndEntriesInAccessTests = 4
     }
     # The full sweeps, two at a time: the median of the fifteen nightly runs 44952727300 to 47712221261 (2026-11-21 to
-    # 2026-12-06). A shard's runner sets the pace of every piece on it: the same pieces of the same commit took from
-    # about 0.6 to 1.7 times their medians from night to night, all of a shard's pieces alike.
+    # 2026-12-06). A shard's runner sets most of the pace of the pieces on it: on one commit, a shard's pieces took, all
+    # together, from about 0.6 to 1.7 times their medians from night to night, and one piece of 20 s or more from 0.5
+    # to 2.0 times; within one shard on one night, one piece's ratio was up to twice another's.
     full = @{
         AccdbFormatsInAccessTests = 26; Access97InAccessTests = 2; BinaryLengthInAccessTests = 2
         BulkIndexesInAccessTests = 115; CorpusInAccessTests = 8; 'CorpusInAccessTests.ReadsAccdb' = 14
