@@ -113,8 +113,11 @@ and the two definitions hold the same index slots.
     `ΠΌΛΕΙς` in code page 1253, `Чай` and `чай` in 1251, which those keys keep apart; `à` and `À` in 1256, which has
     no `À`; but not the micro sign `µ` and `μ` or `Μ`, nor `ƒ` and `Ƒ`, nor `ı` and `I` in 1254, nor a character of
     no code page whose upper case .NET makes a letter of one, `ſ` and `S`, `ϐ` and `Β`; the upper case is the same on
-    every target). A name in another case is found before one
-    of the same key, as TableDefs found `Ί` and not `ss` by `ί`. A column's or an index's name by General - Legacy's
+    every target). This library takes a table's name in another case only: TableDefs also takes as one the
+    full-width and half-width forms of a letter and the katakana and hiragana forms of a kana - in code page 932
+    `kアイ` by `kあい` and `kｱｲ`, `kＡx` by `kax`; in 1252 `wab2` by `wａｂ２` - which this library does not follow
+    ([#188]). A name in another case is found before one of the same key, as TableDefs found `Ί` and not `ss` by
+    `ί`. A column's or an index's name by General - Legacy's
     keys, as DAO's Fields and Indexes find one (`xÞ` and `xTH`, `Æra` and `AEra`), and not by Access 97's, by which
     `a-b` is `a–b` and `a b` is `a` and a no-break space and `b`, which no lookup of DAO's finds a column by; its SQL
     found fewer columns than Fields, and none that Fields did not.
@@ -251,3 +254,4 @@ is the only referee, and what it refuses is refused:
 [#38]: https://github.com/markmario/jackcess-dotnet/issues/38
 [#63]: https://github.com/markmario/jackcess-dotnet/issues/63
 [#176]: https://github.com/markmario/jackcess-dotnet/issues/176
+[#188]: https://github.com/markmario/jackcess-dotnet/issues/188
