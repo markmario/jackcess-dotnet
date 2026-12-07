@@ -606,9 +606,10 @@ jobs:
   # Access Runtime - free, its ACE that of Access on the Current Channel - is
   # installed instead, by the Office Deployment Tool with no window (about two
   # minutes, measured in run 47590682080), and the classes whose tests need
-  # those columns run against it: those whose files call SkipUnlessAceHas.
-  # JACKCESS_NEW_TYPES_REQUIRED makes an ACE without them a failure here
-  # rather than a skip. The Runtime is a Click-to-Run install, which cannot sit
+  # those columns run against it: those whose files call SkipUnlessAceHas or
+  # AceHas, or read NewTypesRequired (the Test step). JACKCESS_NEW_TYPES_REQUIRED
+  # makes an ACE without them a failure here rather than a skip or a column
+  # left out. The Runtime is a Click-to-Run install, which cannot sit
   # beside the redistributable's, so it has a runner of its own.
   #
   # Its build is pinned (RUNTIME_BUILD), so that a referee does not change
@@ -619,18 +620,25 @@ jobs:
   # build, the Deployment Tool fails (exit code 400 was seen for a build it
   # does not have) and the job fails saying the pin needs moving.
   #
-  # The job takes some eight minutes, longer than a pull request's other jobs,
-  # and depends on a build Microsoft may withdraw, so it runs as the 32-bit
-  # shards do: on a push to main, in the nightly run and a run by hand, and on
-  # a pull request only with the ci:access-runtime label, which one that
-  # changes these tests or this job should carry. The gate job takes it
-  # skipped; run, it must pass.
+  # The job takes some eight minutes with the samples, longer than a pull
+  # request's other jobs, so it runs on a push to main, in the nightly run and
+  # a run by hand - with the full sweeps there, as access-tests does - and on a
+  # pull request only with the ci:access-runtime label, which one that changes
+  # these tests or this job should carry. The gate job takes it skipped; run,
+  # it must pass. So a pinned build Microsoft withdraws turns main red, at its
+  # next push and every night, until the pin is moved.
+  #
+  # A piece's number in Invoke-AccessTests.ps1 is the redistributable's, and
+  # the Runtime takes far longer over some (AccdbFormatsInAccessTests: 303 s of
+  # samples, against 17): -MinimumLimit 1200 ends a process as hung after 20
+  # minutes rather than 10. Three attempts of a piece that hangs are an hour;
+  # with the install and the full sweeps, the job's limit is 90 minutes.
   access-runtime:
     name: test (Access, Microsoft 365 Access Runtime)
     needs: access-build
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:access-runtime')
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     env:
       JACKCESS_ACCESS_REQUIRED: '1'
       JACKCESS_NEW_TYPES_REQUIRED: '1'
@@ -759,20 +767,24 @@ jobs:
 
       # The classes to run, found afresh in each run so that a new one is not
       # missed: every .cs file under tests/JackcessDotNet.AccessTests, at any
-      # depth, whose text calls SkipUnlessAceHas, and the test classes (named
-      # *InAccessTests) it declares. Support/AccessReferee.cs, which defines it,
-      # declares none.
+      # depth, whose text asks whether ACE has the new types - SkipUnlessAceHas,
+      # AceHas - or whether they are required (NewTypesRequired: a test that
+      # passes over a file no reader here opens, as CorpusInAccessTests does
+      # with the Access-made files that have them), and the test classes (named
+      # *InAccessTests) it declares. Support/AccessReferee.cs, which defines
+      # them, declares none. CorpusInAccessTests must be among them: it is the
+      # only referee of the Access-made files with the new types.
       - name: Test
         shell: pwsh
         run: |
           $classes = @(Get-ChildItem tests/JackcessDotNet.AccessTests -Filter '*.cs' -Recurse |
             Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } |
             ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw } |
-            Where-Object { $_.Contains('SkipUnlessAceHas(') } |
+            Where-Object { $_ -match '\b(SkipUnlessAceHas|AceHas)\(|\bNewTypesRequired\b' } |
             ForEach-Object { [regex]::Matches($_, '\bclass\s+(\w+InAccessTests)\b') | ForEach-Object { $_.Groups[1].Value } } |
             Sort-Object -Unique)
-          if (-not $classes.Count) { throw 'No class of tests/JackcessDotNet.AccessTests calls SkipUnlessAceHas.' }
-          ./scripts/Invoke-AccessTests.ps1 -OnlyClasses $classes -Parallel 2 -TrxName 'access-tests-runtime.trx'
+          if ($classes -notcontains 'CorpusInAccessTests') { throw "CorpusInAccessTests is not among the classes found ($($classes -join ', ')): the files Access made with the new types would go unrefereed." }
+          ./scripts/Invoke-AccessTests.ps1 -OnlyClasses $classes -Parallel 2 -MinimumLimit 1200 -TrxName 'access-tests-runtime.trx'
           exit $LASTEXITCODE
 
       - name: Upload test results
