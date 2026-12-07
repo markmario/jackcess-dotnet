@@ -101,6 +101,11 @@ param(
 )
 if ($Shard -gt $Shards) { throw "Shard $Shard of $Shards does not exist." }
 $OnlyClasses = @($OnlyClasses | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+# Given, it must name a class: an empty list would otherwise run every class, as though it had not been given.
+if ($PSBoundParameters.ContainsKey('OnlyClasses') -and -not $OnlyClasses.Count) {
+    Write-Host "::error::-OnlyClasses names no class."
+    exit 1
+}
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
