@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Makes one Access 97 file of tables, columns and indexes named in code pages 1252, 1253, 1251, 1250 and 1257, and
-    records which names Jet 4.0's and ACE 12's DAO find each by, in a process of each of those code pages.
+    Makes one Access 97 file of tables, columns and indexes named in code pages 1252, 1253, 1251, 1250, 1257 and 1256,
+    and records which names Jet 4.0's and ACE 12's DAO find each by, in a process of each of those code pages.
 
 .DESCRIPTION
     DAO's name lookup in an Access 97 file was found to take as one names whose keys in Access 97's General order
@@ -11,10 +11,10 @@
 
     A small 32-bit .NET Framework program is built once for each code page, with the code page's locale in its
     manifest (as tools/access97-code-page-fixture.ps1 does): Legacy, the machine's own, for 1252, el-GR for 1253,
-    ru-RU for 1251, pl-PL for 1250 and lt-LT for 1257. DAO 3.6 (Jet 4.0) makes access97-names.mdb in Access 97's
+    ru-RU for 1251, pl-PL for 1250, lt-LT for 1257 and ar-SA for 1256. DAO 3.6 (Jet 4.0) makes access97-names.mdb in Access 97's
     format (dbVersion30) and General order in the first, and each program in turn adds its names: for each name, a
     table of that name with a Text(10) column of that name and an index of that name on it. Each name starts with a
-    letter of its code page's own (w, g, r, c, l), so that no two code pages' names are one. Then each program, with
+    letter of its code page's own (w, g, r, c, l, z), so that no two code pages' names are one. Then each program, with
     Jet 4.0's DAO and with ACE 12's, looks each table up in TableDefs, its column in the table's Fields and its index
     in its Indexes, by the name and by the other forms of it below, and asks for the table and the column in SQL.
 
@@ -29,15 +29,21 @@
     differ from each other.
       - TableDefs takes a table's name as one with another that is the same but for case, in every code page:
         Πόλεις is ΠΌΛΕΙς, ΠΌΛΕΙΣ and Πόλεισ in 1253, Чай is чай and Їжак їжак in 1251, Łódź is łódź in 1250, Ŗīga is
-        ŗīga in 1257 - the bytes of each of those pairs are not a case pair in 1252. Nothing else: not Straße and
-        STRASSE, a-b and a–b, Æra and AEra, a b and a with a no-break space, nor a letter and its unaccented letter.
+        ŗīga in 1257 - the bytes of each of those pairs are not a case pair in 1252 - and à is À in 1256, which has
+        no À. Nothing else: not Straße and STRASSE, a-b and a–b, Æra and AEra, a b and a with a no-break space, nor a
+        letter and its unaccented letter; nor the micro sign µ and μ or Μ in 1253, which has all three, nor µ and Μ
+        in 1252, nor ƒ and Ƒ. With tables ss and Ί in 1253, TableDefs found Ί by ί: the other case, and not the name
+        of ί's byte's key (ß's).
       - SQL's FROM takes a table's name as one with another of the same key in Access 97's General order of its
         bytes, read as code page 1252: Straße is STRASSE, a-b is a–b and a—b, a b is a with a no-break space, and
         in 1253 ί (the byte of ß) is ss; and not ΠΌΛΕΙς for Πόλεις, nor чай for Чай.
       - Fields and Indexes take a column's and an index's name as one with another of the same key in General -
         Legacy's order: the same but for case, in every code page, and Straße STRASSE and Æra AEra, in 1257 as in
         1252; not a-b and a–b, ί and ss, a b and a with a no-break space, nor a letter and its unaccented letter.
-        SQL found no column that Fields did not.
+        SQL found fewer columns than Fields (not Πόλεις by ΠΌΛΕΙς, Чай by чай, nor à by À), and none that Fields did
+        not.
+      - SQL also found a table by a name with a character the code page has not, which Windows' best fit makes one
+        it has: wxµ by wxμ and wƒa by wƑa in 1252. TableDefs found neither.
 
     It needs Windows 11 (or a Windows 10 whose activeCodePage takes a locale's name), the .NET SDK, and 32-bit DAO 3.6
     (DAO.DBEngine.36, part of Windows) and ACE 12's DAO (DAO.DBEngine.120):
@@ -83,6 +89,13 @@ static class Names
                 ("gΏρα",    new[] { "gώρα", "gΏΡΑ", "gΩρα" }),
                 ("gα-β",    new[] { "gα–β", "gΑ—Β", "gαβ" }),
                 ("gί",      new[] { "gss", "gSS", "gΊ", "gι" }),
+                // The micro sign and the letter mu, both in 1253 (B5 and EC), and capital mu.
+                ("gµa",  new[] { "gμa", "gΜA", "gΜa" }),
+                ("gμb",  new[] { "gµb", "gΜb", "gΜB" }),
+                // Two tables, one with the name asked for in another case (Ί for ί) and one of its bytes' key (ss
+                // for ί, the byte of ß), and neither of the name itself: which one does each lookup find?
+                ("gtss",    new[] { "gtί" }),
+                ("gtΊ",     new[] { "gtί" }),
             };
             case "1251": return new[]
             {
@@ -107,7 +120,16 @@ static class Names
                 ("wa-b",    new[] { "wa–b", "wA—B", "wab" }),
                 ("wÆra",    new[] { "wAEra", "wæra" }),
                 ("wcafé",   new[] { "wcafe", "wCAFÉ" }),
+                // The micro sign, whose upper case is not in 1252, and ƒ, whose upper case Ƒ is not either.
+                ("wxµ",   new[] { "wxΜ", "wxM", "wxμ" }),
+                ("wƒa",   new[] { "wƑa", "wFa", "wfa" }),
                 ("wa b",    new[] { "wa b", "wA B" }),
+            };
+            case "1256": return new[]
+            {
+                // Latin letters of 1256 whose upper case 1256 has not.
+                ("zàb",   new[] { "zÀb", "zAb", "zab" }),
+                ("zçé", new[] { "zÇÉ", "zce" }),
             };
             default: return new[]   // 1257
             {
@@ -223,7 +245,7 @@ $manifest = @'
 </assembly>
 '@
 
-$codePages = [ordered]@{ '1252' = 'Legacy'; '1253' = 'el-GR'; '1251' = 'ru-RU'; '1250' = 'pl-PL'; '1257' = 'lt-LT' }
+$codePages = [ordered]@{ '1252' = 'Legacy'; '1253' = 'el-GR'; '1251' = 'ru-RU'; '1250' = 'pl-PL'; '1257' = 'lt-LT'; '1256' = 'ar-SA' }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('access97-name-lookup-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $work | Out-Null
 try {

@@ -18,10 +18,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   page the file is opened in. `Database.GetTable` and `TryGetTable` also find a table by its name in another case
   in that code page, as DAO's TableDefs does: with code page 1253, `Πόλεις` by `ΠΌΛΕΙς`; with 1251, `Чай` by `чай`.
   2.0.0 found a table only as Jet's SQL does, by the keys of its name's bytes, which keep those apart; it still
-  finds a table so (`Straße` by `STRASSE`). A column or an index - by name in a `Row`, `CreateIndexCursor(name)` and
-  the like - is found by General - Legacy's keys alone, as DAO's Fields, Indexes and SQL find one, and no longer by
-  Access 97's: `a-b` does not find `a–b`, nor, with 1253, `ss` find `ί`, which 2.0.0 found. Measured with Jet 4.0
-  and ACE 12 in code pages 1252, 1253, 1251, 1250 and 1257 (`tools/access97-name-lookup.ps1`).
+  finds a table so (`Straße` by `STRASSE`), after one in another case: with tables `ss` and `Ί`, `ί` finds `Ί`, as
+  TableDefs did. The micro sign `µ` and `ƒ` are not taken as `Μ` and `Ƒ`, as DAO does not take them, on every
+  target. A column or an index - by name in a `Row`, `CreateIndexCursor(name)` and the like - is found by General -
+  Legacy's keys alone, as DAO's Fields and Indexes find one, and no longer by Access 97's: `a-b` does not find
+  `a–b`, nor, with 1253, `ss` find `ί`, which 2.0.0 found and no lookup of DAO's finds. Measured with Jet 4.0 and ACE
+  12 in code pages 1252, 1253, 1251, 1250, 1257 and 1256 (`tools/access97-name-lookup.ps1`).
 - **A lookup in an Access 97 file takes two values of a Text column as one when Jet's index does** (#167): when
   their keys in Access 97's General order are one, in the file's code page. `Cursor.FindRow` and an index cursor's
   `FindRowByKey` and `FindRowsByKey` find `ABC` by `abc`, `a-b` by `a–b`, `strasse` by `straße` and, with code page

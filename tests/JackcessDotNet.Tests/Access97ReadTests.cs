@@ -537,11 +537,12 @@ public sealed class Access97ReadTests
     /// with "a" and a no-break space and "b".
     /// </summary>
     [Theory]
-    [InlineData(1252, 51)]
-    [InlineData(1253, 69)]
+    [InlineData(1252, 75)]
+    [InlineData(1253, 105)]
     [InlineData(1251, 66)]
     [InlineData(1250, 57)]
     [InlineData(1257, 48)]
+    [InlineData(1256, 21)]
     public void A_name_of_an_Access_97_file_finds_what_DAO_finds_by_it(int codePage, int asked)
     {
         var dao = File.ReadAllLines(Asset("access97-names.tsv"), System.Text.Encoding.UTF8)
@@ -551,11 +552,23 @@ public sealed class Access97ReadTests
             .ToList();
         using var db = Database.Open(Asset("access97-names.mdb"),
                                      new DatabaseOpenOptions { Access97CodePage = codePage == 1252 ? null : codePage });
+        var codePageText = System.Text.Encoding.GetEncoding(codePage, System.Text.EncoderFallback.ExceptionFallback, System.Text.DecoderFallback.ExceptionFallback);
+        bool InCodePage(string name)
+        {
+            try { return codePageText.GetString(codePageText.GetBytes(name)) == name; }
+            catch (System.Text.EncoderFallbackException) { return false; }
+        }
         var wrong = new List<string>();
         int lookups = 0;
         foreach (var group in dao.GroupBy(line => (Kind: line[2].Replace("sql-", ""), Name: Unescape(line[3]), Asked: Unescape(line[4]))))
         {
-            bool daoFinds = group.Any(line => line[5] != "-");
+            // The name TableDefs, Fields or Indexes found, by either engine; for a table that TableDefs did not find,
+            // the table itself where SQL found it, unless the name asked has a character the code page has not, which
+            // SQL found by what Windows' best fit made of it.
+            string? byCollection = group.Where(line => !line[2].StartsWith("sql-", StringComparison.Ordinal) && line[5] != "-")
+                                        .Select(line => Unescape(line[5])).Distinct().SingleOrDefault();
+            bool bySql = group.Any(line => line[2] == "sql-table" && line[5] != "-") && InCodePage(group.Key.Asked);
+            string? expected = byCollection ?? (group.Key.Kind == "table" && bySql ? group.Key.Name : null);
             var table = db.GetTable(group.Key.Name);
             string? found = group.Key.Kind switch
             {
@@ -563,8 +576,8 @@ public sealed class Access97ReadTests
                 "column" => table.Definition.FindColumn(group.Key.Asked)?.Name,
                 _        => table.Definition.FindIndex(group.Key.Asked)?.Name,
             };
-            if (found != (daoFinds ? group.Key.Name : null))
-                wrong.Add($"{group.Key.Kind} '{group.Key.Name}' by '{group.Key.Asked}': DAO {(daoFinds ? "finds it" : "finds nothing")}, this library {found ?? "nothing"}");
+            if (found != expected)
+                wrong.Add($"{group.Key.Kind} '{group.Key.Name}' by '{group.Key.Asked}': DAO finds {expected ?? "nothing"}, this library {found ?? "nothing"}");
             lookups++;
         }
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));

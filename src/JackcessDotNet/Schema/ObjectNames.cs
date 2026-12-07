@@ -23,10 +23,12 @@ namespace JackcessDotNet;
 /// 1257). A table's name is compared by the index keys of Access 97's General order of its bytes in the file's code
 /// page, as SQL finds a table - Straße is STRASSE, a-b is a–b - and DAO keeps apart a name ending in a space and one
 /// ending in a no-break space, whose whole keys are equal; and without regard to case, as DAO's TableDefs finds one -
-/// Πόλεις is ΠΌΛΕΙς and Чай is чай, which those keys keep apart, the bytes of ό and Ό being Ü and ¼ in 1252. A column's
-/// or an index's name is compared by General - Legacy's keys, as DAO's Fields and Indexes, and SQL, find one (Æra is
-/// AEra, Þ is TH, Πόλεις is ΠΌΛΕΙς), and not by Access 97's keys, by which a-b is a–b and, in 1253, ί is ss: neither
-/// lookup finds a column so.
+/// Πόλεις is ΠΌΛΕΙς and Чай is чай, which those keys keep apart, the bytes of ό and Ό being Ü and ¼ in 1252
+/// (<see cref="NameKey"/> says which upper case). A lookup takes the name in another case before one of the same key:
+/// with tables ss and Ί, TableDefs found Ί by ί. A column's or an index's name is compared by General - Legacy's keys,
+/// as DAO's Fields and Indexes find one (Æra is AEra, Þ is TH, Πόλεις is ΠΌΛΕΙς), and not by Access 97's keys, by
+/// which a-b is a–b and, in 1253, ί is ss: no lookup of DAO's finds a column so. SQL's lookup of a column found fewer
+/// than Fields - not Πόλεις by ΠΌΛΕΙς, nor Æra by æra in 1257 - and none that Fields did not.
 /// </para>
 /// <para>
 /// A name with a character Access keys by the characters around it (ー, 々, ゝ, the shadda) is taken as one with
@@ -92,7 +94,7 @@ internal sealed class ObjectNames
     /// <summary>
     /// The rule for the names of a table's columns and indexes in a file of <paramref name="format"/> whose catalog sorts
     /// in <paramref name="catalogOrder"/>: General - Legacy's keys; in a database that sorts in General, General's as well,
-    /// as its tables' names are compared there; in an Access 97 file, Access 97's and General - Legacy's.
+    /// as its tables' names are compared there; in an Access 97 file, General - Legacy's alone (<see cref="Access97Columns"/>).
     /// </summary>
     internal static ObjectNames ForColumns(JetFormat format, SortOrder catalogOrder)
         => format.SizeSortOrder < 4 ? Access97In(format.TextEncoding.CodePage, columns: true) : catalogOrder.IsGeneral ? General : GeneralLegacy;
@@ -109,6 +111,9 @@ internal sealed class ObjectNames
     private readonly bool _byWholeName;
     private readonly ObjectNames? _alsoBy;
     private readonly bool _byCase;
+
+    /// <summary>Whether names are also compared without regard to case: an Access 97 file's tables' (#176).</summary>
+    internal bool ComparesCase => _byCase;
 
     // The keys of the names compared lately, by the name exactly: a table's columns are looked up row after row, and the
     // catalog's names scan after scan. A key is a few dozen bytes; the cache is emptied when it holds this many.
@@ -139,8 +144,11 @@ internal sealed class ObjectNames
 
     /// <summary>
     /// Where among <paramref name="names"/> a lookup of <paramref name="name"/> finds its object, or -1: the name given
-    /// exactly, when one of them is; otherwise the first that is one with it by its index key, and then the first that
-    /// is one with it at all - as Access, whose lookups take the first of names that are one.
+    /// exactly, when one of them is; otherwise, where names are compared without regard to case, the first that is it
+    /// in another case; then the first that is one with it by its index key, and then the first that is one with it at
+    /// all - as Access, whose lookups take the first of names that are one. In an Access 97 file of code page 1253
+    /// holding tables ss and Ί, DAO's TableDefs found Ί by ί, whose byte is ß's (#176,
+    /// tools/access97-name-lookup.ps1).
     /// </summary>
     internal int Find(IReadOnlyList<string> names, string name)
     {
@@ -148,6 +156,9 @@ internal sealed class ObjectNames
             if (names[i] == name) return i;
         if (names.Count == 0) return -1;
         var key = KeyOf(name);
+        if (_byCase)
+            for (int i = 0; i < names.Count; i++)
+                if (key.HasCaseOf(KeyOf(names[i]))) return i;
         int found = -1;
         for (int i = 0; i < names.Count; i++)
         {
@@ -286,9 +297,7 @@ internal sealed class ObjectNames
                 if (rule._byWholeName && rule._codes.NameKey(reading, whole: true) is { } whole) _wholeKeys.Add(whole);
             }
             if (rule._alsoBy is { } also) _alsoBy = new NameKey(also, name);
-            // The final sigma ς is Σ in upper case, as DAO took it (Πόλεισ is Πόλεις); .NET Framework's invariant
-            // upper case leaves it as it is, where .NET's makes it Σ.
-            if (rule._byCase) _upper = name.ToUpperInvariant().Replace('ς', 'Σ');
+            if (rule._byCase) _upper = UpperCase(name);
             var hashes = new HashSet<int>();
             if (_upper is not null) hashes.Add(Hash(System.Text.Encoding.Unicode.GetBytes(_upper), 3));
             for (var key = this; key is not null; key = key._alsoBy)
@@ -321,6 +330,30 @@ internal sealed class ObjectNames
             => AnyEqual(_indexKeys, other._indexKeys) || AnyEqual(_wholeKeys, other._wholeKeys)
             || (_upper is not null && string.Equals(_upper, other._upper, StringComparison.Ordinal))
             || (_alsoBy is not null && other._alsoBy is not null && _alsoBy.IsOneWith(other._alsoBy));
+
+        /// <summary>Whether this name is <paramref name="other"/>'s in another case, where the rule compares names so.</summary>
+        internal bool HasCaseOf(NameKey other)
+            => _upper is not null && string.Equals(_upper, other._upper, StringComparison.Ordinal);
+
+        /// <summary>
+        /// <paramref name="name"/> in upper case as DAO's TableDefs compares an Access 97 file's table names, the same on
+        /// every target (#176, tools/access97-name-lookup.ps1): each character as invariant upper case has it, but for
+        /// the final sigma ς, which is Σ - .NET Framework leaves it as it is - and for the micro sign µ and ƒ, which
+        /// stay as they are: DAO did not find µ by μ or Μ in 1253, nor ƒ by Ƒ in 1252, where .NET makes µ Μ. Upper case
+        /// outside the file's code page counts: with 1256, à was found by À, which 1256 has not.
+        /// </summary>
+        private static string UpperCase(string name)
+        {
+            var upper = new char[name.Length];
+            for (int i = 0; i < name.Length; i++)
+                upper[i] = name[i] switch
+                {
+                    '\u03C2'             => '\u03A3',
+                    '\u00B5' or '\u0192' => name[i],
+                    var c                => char.ToUpperInvariant(c),
+                };
+            return new string(upper);
+        }
 
         /// <summary>Whether this name's first reading has <paramref name="other"/>'s index key: a name the catalog's index takes as the same.</summary>
         internal bool HasIndexKeyOf(NameKey other)
