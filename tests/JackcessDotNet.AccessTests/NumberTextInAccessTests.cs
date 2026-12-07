@@ -323,5 +323,72 @@ namespace JackcessDotNet.AccessTests
                     + "writes for a number as text, has not been measured, so its values were not compared with the engine's ("
                     + differed + " differed); 64-bit ACE 16, 32-bit ACE 12 and 32-bit ACE 16.0.5011.1000 have been.");
         }
+
+        // What each row of the table holds in L, C and M, by Id, as numbers in the invariant culture.
+        private static Dictionary<int, string> WholeAndDecimal(string path, string table)
+            => AceRows(path, "SELECT Id, L, C, M FROM [" + table + "]").ToDictionary(
+                r => Convert.ToInt32(r["Id"]),
+                r => string.Join(" ", new[] { "L", "C", "M" }.Select(c => r[c] is DBNull || r[c] == null ? "null" : Convert.ToDecimal(r[c]).ToString(Invariant))));
+
+        /// <summary>
+        /// Text in the forms Access reads that .NET does not - an exponent written with d, white space such as a
+        /// no-break space around the number - and text Access refuses - a zero past the column, an exponent past what
+        /// it reads - for a Long Integer, a Currency and a Decimal column (#138): the engine stores what ACE stores for
+        /// the same text as a parameter beside it and refuses what ACE refuses, and its rows read the same after DAO
+        /// compacts the file.
+        /// </summary>
+        [Fact]
+        public void ace_stores_and_refuses_text_for_whole_number_currency_and_decimal_columns_as_the_engine_does()
+        {
+            var path = Path.Combine(_tmp.Dir, Guid.NewGuid().ToString("N") + ".accdb");
+            DaoCreate(path, 128);
+            var texts = new[]
+            {
+                "1.5d3", "-2.5D-1", (char)0xA0 + "7.25", "12.5" + (char)0x3000, "0e9", "0e10", "0e14", "0e15",
+                "0.0e10", "1e-1073741819", "1e-1073741820",
+            };
+            var values = new List<(string Column, string Text)>();
+            foreach (var text in texts)
+                foreach (var column in new[] { "L", "C", "M" })
+                    values.Add((column, text));
+
+            var refusedByEngine = new HashSet<int>();
+            using (var db = Database.Open(path))
+            {
+                db.CreateTable("E", new[]
+                {
+                    new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("L", DataType.Int32),
+                    new ColumnDefinition("C", DataType.Currency), new ColumnDefinition("M", DataType.Decimal) { Precision = 18, Scale = 4 },
+                }, new[] { "Id" });
+                var table = db.GetTable("E");
+                for (int id = 0; id < values.Count; id++)
+                {
+                    try { table.Insert(new Row { ["Id"] = id, [values[id].Column] = values[id].Text }); }
+                    catch (Exception e) when (e is OverflowException or FormatException) { refusedByEngine.Add(id); }
+                }
+            }
+            Execute(path, "CREATE TABLE A (Id LONG CONSTRAINT pkA PRIMARY KEY, L LONG, C CURRENCY, M DECIMAL(18, 4))");
+            var refusedByAce = new HashSet<int>();
+            using (var connection = new OleDbConnection(AceVerification.ConnectionString(path)))
+            {
+                connection.Open();
+                for (int id = 0; id < values.Count; id++)
+                {
+                    try { AceInsert(connection, "A", id, values[id].Column, values[id].Text); }
+                    catch (OleDbException) { refusedByAce.Add(id); }
+                }
+            }
+            Assert.True(refusedByEngine.SetEquals(refusedByAce),
+                "the engine refused " + string.Join(", ", refusedByEngine.OrderBy(i => i).Select(i => values[i].Column + " " + values[i].Text))
+                + "; " + ThisAce + " " + string.Join(", ", refusedByAce.OrderBy(i => i).Select(i => values[i].Column + " " + values[i].Text)));
+            Assert.Contains(values.IndexOf(("L", "0e10")), refusedByEngine);
+            Assert.DoesNotContain(values.IndexOf(("L", "1.5d3")), refusedByEngine);
+
+            var engine = WholeAndDecimal(path, "E");
+            Assert.Equal(WholeAndDecimal(path, "A").OrderBy(p => p.Key), engine.OrderBy(p => p.Key));
+            var compacted = Compact(path);
+            try { Assert.Equal(engine.OrderBy(p => p.Key), WholeAndDecimal(compacted, "E").OrderBy(p => p.Key)); }
+            finally { File.Delete(compacted); }
+        }
     }
 }

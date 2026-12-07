@@ -83,7 +83,9 @@ internal static class NumberText
         decimal value = 0;
         try { value = decimal.Parse(text, styles, info); }
         catch (OverflowException e) { past = e; }
-        if (ExactNumber.TryRead(text, styles, info, out ExactNumber number, out long exponent, out long places))
+        // Only whether the number is zero, its exponent and its places are wanted: one significant digit is kept, so
+        // that text of any length is read in time in proportion to it.
+        if (ExactNumber.TryRead(text, styles, info, out ExactNumber number, out long exponent, out long places, keep: 1))
         {
             RefuseExponent(text, exponent);
             if (number.IsZero && exponent - places >= zeroPowerRefused)

@@ -295,6 +295,21 @@ public sealed class NumberTextTests : IDisposable
     }
 
     /// <summary>
+    /// Text of a million digits for a Currency or a Decimal is checked for what Access refuses - an exponent past what
+    /// it reads, a zero past the column - in time in proportion to it, as it is for a Double.
+    /// </summary>
+    [Fact]
+    public void Text_of_a_million_digits_for_a_decimal_is_checked_quickly()
+    {
+        string text = "1." + new string('3', 1_000_000);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        decimal value = NumberText.ToDecimal(text, NumberStyles.Any, Invariant, 29);
+        watch.Stop();
+        Assert.Equal(1.3333333333333333333333333333m, value);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed.TotalSeconds} s");
+    }
+
+    /// <summary>
     /// The digits of text are read as the runtime reads them in every culture it has: number and currency forms,
     /// group and decimal separators - a no-break space among them typed as a space too - signs and parentheses. Each
     /// number has nine digits or fewer, which every runtime reads exactly, so the digits read here must make the
