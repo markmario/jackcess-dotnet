@@ -136,9 +136,10 @@ using var db = Database.Open("Orders97.mdb", new DatabaseOpenOptions { Access97C
 - A value is not looked for through an index - the table is read for it instead - when it has a character the code
   page lacks, as in 1252, or one the code page has in more than one form of bytes: 932 reads ≒ from both 87 90 and
   81 E0, and Jet keys the bytes a value was stored with, which its character does not tell. Such characters are
-  found from the code page itself, as .NET reads it: on .NET 10, 396 in 932, with ・, which 932 reads any two bytes
-  it has no character for as; ? in 936 and 949 for the same reason, and ten more in 950; none in the code pages of
-  one byte a character.
+  found from the code page itself, as .NET reads it: 397 in 932, ・ among them, which 932 reads any two bytes it has
+  no character for as; ? alone in 936 and 949, for the same reason; ? and ten more in 950; none in the code pages of
+  one byte a character. The counts are the same on .NET 10 and .NET Framework 4.8, and a test pins them on every
+  target.
 - A caller's lookup - `FindRow`, an index cursor's `FindRowsByKey` - takes two values of a Text column as one when
   their keys are one, as Jet's index does, through an index or not: with 1251, МОСКВА finds Москва and ЧАЙ finds Чай,
   and чай does not ([Text](cursors-and-rows.md#text)).
@@ -163,23 +164,38 @@ read the same). The library reads each as DAO read it with the code page it is o
 text indexes is the key it makes of the row's value. Every other one of Windows' ANSI code pages - 874, 936, 949,
 950, 1250 and 1253 to 1258 - was measured the same way with the same script, by ACE 12's 32-bit DAO, with a file of
 Thai, Chinese, Korean, Polish and Czech, Greek, Turkish, Hebrew, Arabic and Persian, Baltic or Vietnamese text, and
-the same text of other scripts: Jet 4.0's DAO 3.6, on each of two runs, failed to make or to reopen one of the files
-of 936, 949 and 950, a different one each time ("Not a valid password"), and read the others as ACE 12 did, line
-for line. Each read here as DAO read it, its names and its rows, and every value was found through the index as
-DAO's Seek found it. Four are kept beside the others, one of each kind:
-`access97-cp936.mdb` (two bytes a character), `access97-cp1250.mdb` (one, with the case pairs 1252 has),
-`access97-cp1253.mdb` (one, with case pairs 1252 does not have) and `access97-cp1258.mdb` (combining marks). In 936
-and 950, ? has no key - those code pages read two bytes they have no character for as ? too - and DAO wrote ? in a
-value there for a character the code page lacks (naïve as na?ve in 936), so such a value is looked for by reading
-the table. In 1258 DAO wrote ? for a Vietnamese letter that 1258
-has only as a letter and a combining mark (Nội became N?i), as Windows converts text to it, and could not find its
-table by the name it was given. Its Seek found Hà N?i by Hà Nội, converting the letter to ? again; this library does
-not look for a value with such a letter, as for any character the code page lacks.
+the same text of other scripts. Each read here as DAO read it, its names and its rows. Four are kept beside the
+others, one of each kind: `access97-cp936.mdb` (two bytes a character), `access97-cp1250.mdb` (one, with the case
+pairs 1252 has), `access97-cp1253.mdb` (one, with case pairs 1252 does not have) and `access97-cp1258.mdb` (combining
+marks), and `access97-cp932-password.mdb` beside them.
 
-A password is at most 20 bytes in the code page: DAO's `NewPassword` refused one of 40 bytes in 932, and one of 21,
-whose 20th byte begins a character ("Not a valid password"). One of exactly 20 bytes, パスワードパスワード, fills
-the header with no zero after it, and opens the file with that password and no other, here as in DAO
-(`access97-cp932-password.mdb`).
+Jet 4.0's DAO 3.6 did not make these files in 936, 949 and 950: on each of three runs it made none of the three
+("Not a valid password"), but on one run 949's, which it then could not open again in 949. The files of the other
+code pages it made and read as ACE 12 did, when they were first measured ([#154]). It also does not list the tables
+of `access97-cp932-password.mdb` in a process of code page 1252, where ACE 12 does: the table's name, 表, holds the
+byte 0x5C, the backslash in 1252, and Jet reported no object named "\"; on one of the three runs it did not make
+that file either.
+
+Through an index cursor and a table cursor alike, a value whose characters the file's code page holds is found as
+DAO's Seek found it, in every one of these files, read in its own code page and in 1252: in 1253, Σ and σ find no
+row of ς, as Seek found none (the bytes of ς and Σ are ò and Ó in 1252). A value with a character the code page
+lacks is not: DAO converts it to the code page as it converted the values it stored, with Windows' best fit or ?,
+and finds the row stored so, where this library finds none (it looks for the text itself, which no row holds). In
+the records: in 936, naïve (stored na?ve); in 932, naïve; in 1250 and 1253, Москва (stored as ??????), and café in
+1253; in 1258, Москва; in 1251, café and Ελλάδα; and read as 1252, Москва in 1250, 1251, 1253 and 1258, ＡＢＣ in 932
+and 936, and ΕΛΛΆΔΑ in 1251 and 1253.
+
+In 936, 949 and 950, ? has no key - those code pages read two bytes they have no character for as ? too - so a value
+with ? is looked for by reading the table. `access97-cp1258.mdb` holds Vietnamese as 1258 holds it: a base letter
+1258 has, then one of its combining marks (U+0300, U+0301, U+0303, U+0309, U+0323) where the letter with its mark is
+not in 1258 - Hà Nội as H, a, U+0300, N, ô, U+0323, i. DAO read and found each such value as it was stored, its
+table by its name, and so does this library. Asked for in the composed form (Hà Nội with ộ), DAO converted the
+letter 1258 has not to ?, and found nothing, as this library finds nothing.
+
+A password is at most 20 bytes in the code page: DAO's `NewPassword` refused one of 21 bytes and one of 40 in 932
+("Not a valid password"; the `newpassword` lines of `access97-cp932-password.tsv`). One of exactly 20 bytes,
+パスワードパスワード, fills the header with no zero after it, and opens the file with that password and no other,
+here as in DAO (`access97-cp932-password.mdb`).
 
 Not measured: a file Access 97 itself wrote on a machine of another code page - none is in the corpus, and no
 Access here makes one; what is measured is Jet 4.0's and ACE 12's DAO, which make and read Access 97 files. A
@@ -191,4 +207,5 @@ Windows' tables and elsewhere .NET's own; the tests check three of 932's on both
 [Back to contents](README.md)
 
 [#85]: https://github.com/markmario/jackcess-dotnet/issues/85
+[#154]: https://github.com/markmario/jackcess-dotnet/issues/154
 [#176]: https://github.com/markmario/jackcess-dotnet/issues/176
