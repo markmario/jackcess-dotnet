@@ -564,6 +564,32 @@ public sealed class NumberTextTests : IDisposable
     }
 
     /// <summary>
+    /// A closest-row or range lookup through an index takes text as a row does: "1.5d3" stands for 1500, and a zero
+    /// Access refuses for the column is refused, with <see cref="ArgumentException"/> naming the index. An equality
+    /// lookup takes no text for a number, as before.
+    /// </summary>
+    [Fact]
+    public void A_closest_row_or_range_lookup_takes_text_as_a_row_does()
+    {
+        using var db = Database.Create(_path, FileFormat.Access2016);
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("L", DataType.Int32) }, new[] { "Id" });
+        table.AddIndex(new IndexDefinition("ixL", "L"));
+        foreach (var (id, l) in new[] { (1, 0), (2, 1500), (3, 2000) }) table.Insert(new Row { ["Id"] = id, ["L"] = l });
+        InCulture("en-AU", () =>
+        {
+            Assert.Equal(2, (int)table.CreateIndexCursor("ixL").FindClosestRowByKey("1.5d3")!["Id"]!);
+            var range = new IndexRange { StartKey = new object?[] { "1.5d3" }, EndKey = new object?[] { (char)0xA0 + "2e3" } };
+            Assert.Equal(new[] { 2, 3 }, table.CreateIndexCursor("ixL", range).Select(r => (int)r["Id"]!).ToArray());
+            Assert.Equal(1, (int)table.CreateIndexCursor("ixL").FindClosestRowByKey("0e9")!["Id"]!);
+            var refused = Assert.Throws<ArgumentException>(() => table.CreateIndexCursor("ixL").FindClosestRowByKey("0e10"));
+            Assert.Contains("ixL", refused.Message);
+            Assert.Throws<ArgumentException>(() => table.CreateIndexCursor("ixL").FindClosestRowByKey("1e-1073741820"));
+            Assert.Empty(table.CreateIndexCursor("ixL").FindRowsByKey("1.5d3"));
+            return 0;
+        });
+    }
+
+    /// <summary>
     /// A Double or a Single property's text is read in the forms DAO reads that do not depend on the culture: an
     /// exponent written with d, and white space DAO leaves out; an exponent past what DAO reads is refused.
     /// </summary>

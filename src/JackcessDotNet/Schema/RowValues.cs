@@ -236,8 +236,8 @@ internal static class RowValues
     /// <item>text is read in the current culture, as Access reads it by the machine's settings, in the forms Access
     /// reads: a currency symbol, parentheses for a negative number, group separators and an exponent among them
     /// ("$5" is 5, "(5)" is -5, "1e2" and "1d2" are 100, and with this machine's settings "1,5" is 15), with white
-    /// space around it that Access leaves out, a no-break space among it (<see cref="Util.NumberText.AsAccessReads"/>,
-    /// #138). Text with an exponent past what Access reads, and a zero Access refuses for the column ("0e10" for a
+    /// space before and after it that Access leaves out, such as a no-break space, though not within the digits
+    /// (<see cref="Util.NumberText.AsAccessReads"/>, #138). Text with an exponent past what Access reads, and a zero Access refuses for the column ("0e10" for a
     /// Long Integer), are refused. It is read as a
     /// <see cref="float"/> for a Single column and a <see cref="double"/> for a Double column - the number Access
     /// stores for it, from its first 12 or 20 significant digits, the same on every target

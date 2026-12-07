@@ -97,7 +97,9 @@ alike - Byte, Integer, Long Integer, Large Number, Single, Double, Currency and 
 not read the form and no rule of it was measured that is cheap to follow exactly ([#138]): "&H10" and "&O10" as 16
 and 8, hexadecimal and octal numbers in Visual Basic's form ("&HFFFFFFFF" is -1, "&10" is 8); U+2052 (a commercial
 minus sign) and U+FF04 (a fullwidth dollar sign) before or after the number, which Access leaves out; white space
-between a sign or a parenthesis and the digits ("- 1.5", "( 1.5 )"); a currency symbol before and after the number ("$1.5$");
+between a sign or a parenthesis and the digits ("- 1.5", "( 1.5 )"); a no-break space between a currency symbol and
+the digits ("$" and U+00A0 before "5" is 5 to ACE 16 and 12 and DAO); a currency symbol before and after the number
+("$1.5$");
 a group separator after the decimal point or at the end of it ("1,234.5,6" is 1234.56, "1.5," is 1.5); and in a
 locale whose decimal point is a full stop, "1.234,5" as 1.2345. And in two ranges of the least doubles,
 from 1E-308 to 1E-304 and under about 1E-321, ACE stores some text one place from the double nearest the number of
