@@ -376,6 +376,27 @@ internal sealed class TextIndexCodes
     }
 
     /// <summary>
+    /// The inline codes of the whole of <paramref name="value"/>, its trailing spaces dropped: the bytes its key begins
+    /// with, before the first end marker. A value whose whole key is another's has its inline codes, and the key of any
+    /// text that begins with it begins with the inline codes of that text, which begin these - so the entry of a row
+    /// whose value is one with <paramref name="value"/>, cut to its first 255 characters, begins with some of these
+    /// bytes and then the end marker. Null in Access 97's order, whose keys are laid out otherwise, and for a value
+    /// <see cref="WholeKey"/> is null for.
+    /// </summary>
+    internal byte[]? WholeInline(string value)
+    {
+        if (_isAccess97) return null;
+        string chars = AsCodePage1252(value).TrimEnd(' ');
+        foreach (char c in chars)
+            if (CodesOf(c) is { Mark: MarkKind.Unkeyed } or { IsNotInCodePage: true }) return null;
+        byte[] key = EncodeChars(chars, ascending: true, wide: true, out int inlineLength);
+        return key.AsSpan(0, inlineLength).ToArray();
+    }
+
+    /// <summary>The byte that ends a key's inline codes.</summary>
+    internal const byte EndOfInline = EndText;
+
+    /// <summary>
     /// The key of an object's name, as Access compares names in this order (<see cref="ObjectNames"/>): the key an
     /// index entry has for it, its trailing spaces dropped as a value's are, or with <paramref name="whole"/> the key
     /// of the whole name, its trailing spaces kept. Null for a name with a character Access keys by the characters
@@ -398,8 +419,13 @@ internal sealed class TextIndexCodes
     internal bool IsContextDependent(char c) => CodesOf(c).IsContextDependent;
 
     // The key of text that is already as a key takes it: no longer than an entry holds, and trimmed or not.
-    private byte[] EncodeChars(string str, bool ascending, bool wide = false)
+    private byte[] EncodeChars(string str, bool ascending, bool wide = false) => EncodeChars(str, ascending, wide, out _);
+
+    // As above, with how many bytes at the start of the key are the characters' inline codes: the bytes every key of
+    // text that begins with str begins with too, a character's inline codes depending only on it and those before it.
+    private byte[] EncodeChars(string str, bool ascending, bool wide, out int inlineLength)
     {
+        inlineLength = -1;
         if (_isAccess97) return EncodeAccess97(str, ascending);
 
         var key = new List<byte>(str.Length * 2 + 8);
@@ -446,6 +472,7 @@ internal sealed class TextIndexCodes
             }
         }
 
+        inlineLength = key.Count;
         key.Add(EndText);
 
         bool hasExtra   = extraCodes is not null && extraCodes.TrimPlaceholders();

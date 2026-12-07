@@ -456,6 +456,67 @@ public sealed class StableRowTests : IDisposable
     }
 
     /// <summary>
+    /// An index cursor finds the Memo rows a table cursor finds, whatever their first 255 characters key: rows that
+    /// begin with characters the key leaves out (an emoji in General - Legacy, a soft hyphen in General), rows cut at
+    /// ß, rows of exactly 255 characters, and values asked shorter and longer than 255 (#179). An entry holds the key of
+    /// a row's first 255 characters, which begins with some of the inline codes of the row's whole key and then the end
+    /// marker; the cursor looks under each such beginning of the value asked's.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SortOrders))]
+    public void An_index_cursor_finds_the_Memo_rows_a_table_cursor_finds(FileFormat format)
+    {
+        string emoji = string.Concat(Enumerable.Repeat("\U0001F600", 128));
+        string[] held =
+        {
+            emoji + "abc", new string('­', 255) + "abc", "abc", "ABC" + new string(' ', 300),
+            new string('a', 254) + "ß" + new string('t', 10), new string('a', 254) + "ss" + new string('t', 10),
+            new string('a', 255), new string('a', 255) + new string('b', 50), new string('Ș', 255) + "abc",
+            new string('x', 300), "f000", "f001",
+        };
+        string[] asked =
+        {
+            "abc", "ABC", "abc   ", emoji + "ABC", new string('Ș', 255) + "abc", new string('a', 254) + "ss" + new string('t', 10),
+            new string('a', 254) + "ß" + new string('T', 10), new string('a', 255), new string('a', 255) + new string('B', 50),
+            new string('x', 300), new string('x', 299), "zzz", "f001",
+        };
+        using var db = Database.Create(_path, format);
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Note", DataType.Memo) },
+            new[] { "Id" }, new[] { new IndexDefinition("ByNote", "Note") });
+        for (int i = 0; i < held.Length; i++) table.Insert(new Row { ["Id"] = i, ["Note"] = held[i] });
+
+        foreach (string value in asked)
+        {
+            var byScan = AllFound(table.CreateCursor(), "Note", value);
+            Assert.True(byScan.SequenceEqual(AllFound(table.CreateIndexCursor("ByNote"), "Note", value)),
+                $"'{value.Substring(0, Math.Min(12, value.Length))}' ({value.Length}): {string.Join(",", byScan)} by a table cursor");
+            Assert.True(byScan.SequenceEqual(table.CreateIndexCursor("ByNote").FindRowsByKey(value).Select(r => (int)r["Id"]!).OrderBy(i => i)),
+                $"'{value.Substring(0, Math.Min(12, value.Length))}' ({value.Length}) by the index's key");
+        }
+    }
+
+    /// <summary>
+    /// A Memo value looked for through its index is looked for in the parts of the index that can hold it, and not in
+    /// all of it: a lookup of a value of 100 characters among 2,000 rows of such values reads a few pages of a table
+    /// that has hundreds (#179).
+    /// </summary>
+    [Fact]
+    public void A_Memo_value_is_looked_for_in_a_few_pages_of_its_index()
+    {
+        using var db = Database.Create(_path, FileFormat.Access2000);
+        var table = db.CreateTable("T", new[] { new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Note", DataType.Memo) },
+            new[] { "Id" }, new[] { new IndexDefinition("ByNote", "Note") });
+        string Value(int i) => new string('m', 95) + i.ToString("D5", System.Globalization.CultureInfo.InvariantCulture);
+        table.InsertRange(Enumerable.Range(0, 2000).Select(i => new Row { ["Id"] = i, ["Note"] = Value(i) }));
+
+        var cursor = table.CreateIndexCursor("ByNote");
+        long before = db.File.ReadCount;
+        Assert.Equal(1234, cursor.FindRow("Note", Value(1234))!["Id"]);
+        long read = db.File.ReadCount - before;
+        Assert.True(read < 40, $"{read} pages read to find a row of 2,000 through its index");
+    }
+
+    /// <summary>
     /// Two long Memo values that differ only in where a control character is are two values, however far into them it
     /// is: the place of such a character is part of the key a value is compared by, and an entry's key tells it in two
     /// bytes, which past about 8,190 characters would tell two places alike (#179).

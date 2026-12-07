@@ -154,8 +154,10 @@ Where Access and Jackcess differ, Access is followed. Each of these is described
   Memo's index finds a row by its first 255 characters and nothing for a longer value; its `=` on an indexed
   column found nothing for a value that long in General, and in General - Legacy compares a Text value's first 255
   characters and a Memo's as Seek does. One rule cannot answer as all of them, and this library follows the `=`
-  without an index, which compares every character, wherever the row is found from
-  ([Text](cursors-and-rows.md#text)). In an Access 97 file a Text
+  without an index in comparing the whole value, past the first 255 characters, wherever the row is found from
+  ([Text](cursors-and-rows.md#text)). It compares by the key, where that `=` does not always: in General it took
+  `abc` as one with an emoji and `abc`, which General's key keeps apart, and not with soft hyphens and `abc`, which
+  the key takes as one ([#186]). In an Access 97 file a Text
   column's value past 255 characters is compared whole too ([#180]), as ACE 12's Seek compares it, where Jet 4.0's
   Seek refuses such a value and the `=` on an indexed column of both engines compares the first 255 characters.
 - **A file open to be written** is kept from other writers by the file's sharing, where Java Jackcess takes no lock
@@ -192,3 +194,4 @@ an import makes a Large Number only in a format that has one, as Java Jackcess d
 [#58]: https://github.com/markmario/jackcess-dotnet/issues/58
 [#179]: https://github.com/markmario/jackcess-dotnet/issues/179
 [#180]: https://github.com/markmario/jackcess-dotnet/issues/180
+[#186]: https://github.com/markmario/jackcess-dotnet/issues/186

@@ -1035,18 +1035,18 @@ public sealed class IndexCursor : Cursor
             }
         }
         // An entry's key holds the first 255 characters of a text value, and a row is the value asked for when the
-        // whole of each is one (ValueMatch, #179). The two cuts fall alike, and the row's entry is under the key of the
-        // value asked, unless the value asked has more than 255 characters, trailing spaces dropped - 254 x and ss is
-        // the Text value 254 x and ß, whose key is not that of 254 x and s - or, in a Memo column, whose rows may hold
-        // more than 255, more than 85, a third of 255: a character Access keys as up to three letters (ß, ﬃ) can make
-        // a value that short one with a row's longer one. From such a column on, the key does not narrow the part, and
-        // its rows are compared one by one. Measured with ACE 16, whose = without an index finds those rows
+        // whole of each is one (ValueMatch, #179). A Text row holds no more than 255, so its entry's key is its whole
+        // key, and a value asked of 255 characters or fewer, trailing spaces dropped, finds its rows under its own key.
+        // A longer value asked of a Text column, and any value asked of a Memo column, whose rows may hold more, is
+        // looked for by its rows' cut keys (TextPartsFor): from that column on, the key of the value asked does not
+        // narrow the part. Measured with ACE 16, whose = without an index finds such rows
         // (tools/ace-long-text-equality.ps1).
         for (int i = 0; i < columns.Count; i++)
         {
-            if (columns[i].Column.DataType is not (DataType.Text or DataType.Memo) || values[i] is not string text) continue;
-            int length = text.TrimEnd(' ').Length;
-            if (length <= 255 && (columns[i].Column.DataType == DataType.Text || length <= 85)) continue;
+            if (columns[i].Column.DataType is not (DataType.Text or DataType.Memo) || values[i] is null) continue;
+            if (columns[i].Column.DataType == DataType.Text && RowValues.TextOf(values[i]!).TrimEnd(' ').Length <= 255) continue;
+            var cutAt = TextPartsFor(columns.Take(i + 1).ToList(), values.Take(i + 1).ToList());
+            if (cutAt is not null || i == 0) return cutAt;
             columns.RemoveRange(i, columns.Count - i);
             values.RemoveRange(i, values.Count - i);
             date = extended = null;
@@ -1129,6 +1129,56 @@ public sealed class IndexCursor : Cursor
     /// (<see cref="IndexKeys.Truncate"/>): a key of some of the columns that reaches them is not what the cut
     /// entry of the whole row has there.
     /// </summary>
+    /// <summary>
+    /// The parts of the index that hold every row whose value in the last of <paramref name="columns"/> - a text
+    /// column - is one with the last of <paramref name="values"/>, and whose earlier columns' values are the others,
+    /// when the value asked's own key does not find them all (#179): a row is the value asked when their whole keys
+    /// are one, and its entry holds the key of its first 255 characters only. The inline codes of a value's whole key
+    /// begin with those of any text it begins with (<see cref="TextIndexCodes.WholeInline"/>), so such a row's entry
+    /// is the earlier columns' key, the column's flag, some of the first bytes of the value asked's inline codes and
+    /// then the end marker - for each such number of bytes, one part - or, where that is longer than an entry holds,
+    /// begins with the first bytes an entry holds of those: one part more. Each row in them is compared whole.
+    /// Null where that cannot be said: a descending column, Access 97's order, a value whose key is not made, or
+    /// earlier columns whose key is not.
+    /// </summary>
+    private static List<(byte[] From, byte[]? Before)>? TextPartsFor(List<IndexColumn> columns, List<object?> values)
+    {
+        int last = columns.Count - 1;
+        var column = columns[last].Column;
+        if (!columns[last].IsAscending || TextIndexCodes.For(column.SortOrder) is not { IsAccess97: false } codes) return null;
+        if (codes.WholeInline(RowValues.TextOf(values[last]!)) is not { } inline) return null;
+        byte[] earlier = Array.Empty<byte>();
+        if (last > 0)
+        {
+            var leading = columns.Take(last).ToList();
+            var given = values.Take(last).ToList();
+            if (!IndexKeys.CanSearch(leading, given)) return null;
+            earlier = IndexKeys.EncodeWhole(leading, given);
+        }
+        byte flag = IndexKeys.EncodeText(codes, ascending: true, string.Empty)[0];
+        var whole = new byte[earlier.Length + 1 + inline.Length];
+        earlier.CopyTo(whole, 0);
+        whole[earlier.Length] = flag;
+        inline.CopyTo(whole, earlier.Length + 1);
+
+        const int held = IndexKeys.MaxKeyLength - 2;   // an entry cut there ends in a digest of the rest
+        var parts = new List<(byte[] From, byte[]? Before)>();
+        for (int length = earlier.Length + 1; length <= whole.Length && length + 1 <= held; length++)
+        {
+            var from = new byte[length + 1];
+            Array.Copy(whole, from, length);
+            from[length] = TextIndexCodes.EndOfInline;
+            parts.Add((from, IndexEntryWalker.AfterAllBeginningWith(from)));
+        }
+        if (whole.Length + 1 > held)
+        {
+            var from = whole.AsSpan(0, Math.Min(held, whole.Length)).ToArray();
+            parts.Add((from, IndexEntryWalker.AfterAllBeginningWith(from)));
+        }
+        parts.Sort((x, y) => IndexEntryWalker.CompareKeys(x.From, y.From));
+        return parts;
+    }
+
     private int LongestKeyOf(int columns)
         => columns < _index.Columns.Count ? IndexKeys.MaxKeyLength - 2 : IndexKeys.MaxKeyLength;
 

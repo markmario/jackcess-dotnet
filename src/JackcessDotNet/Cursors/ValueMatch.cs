@@ -96,11 +96,12 @@ internal static class ValueMatch
 
     /// <summary>
     /// Whether two values of a text column are equal as the column's sort order has it: the keys of the whole values,
-    /// their trailing spaces dropped, are one (<see cref="TextIndexCodes.WholeKey"/>). That is what ACE 16's <c>=</c>
-    /// on a column without an index answers in General and General - Legacy, and DAO's Seek on a Text column's index
-    /// (tools/ace-long-text-equality.ps1, #179): a value that is a row's in its first 255 characters and differs after
-    /// them is not that row's, where ACE's Seek on a Memo's index and its <c>=</c> on an indexed column answer
-    /// otherwise (docs/cursors-and-rows.md#text). In an Access 97 file that is so for a Text column, as Jet's index
+    /// their trailing spaces dropped, are one (<see cref="TextIndexCodes.WholeKey"/>). As ACE 16's <c>=</c> on a column
+    /// without an index answered in General and General - Legacy for the values measured, and DAO's Seek on a Text
+    /// column's index (tools/ace-long-text-equality.ps1, #179), a value that is a row's in its first 255 characters and
+    /// differs after them is not that row's, where ACE's Seek on a Memo's index and its <c>=</c> on an indexed column
+    /// answer otherwise (docs/cursors-and-rows.md#text). That <c>=</c> does not always go by the key, as this does: in
+    /// General it took 'abc' as one with an emoji and 'abc', which General's key keeps apart (#186). In an Access 97 file that is so for a Text column, as Jet's index
     /// takes its values (#167), with the keys of Access 97's General order in the file's code page: measured with Jet
     /// 4.0 and ACE 12 in code pages 1252, 1251 and 932 (tools/access97-text-equality.ps1), where Jet's <c>=</c> without
     /// an index compares otherwise. A value longer than its column holds is compared as any other (#180): 'pad' and
