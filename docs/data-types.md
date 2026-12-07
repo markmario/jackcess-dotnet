@@ -49,6 +49,29 @@ alike - Byte, Integer, Long Integer, Large Number, Single, Double, Currency and 
   separators and spaces around it ("1,5" is 15 where the comma groups digits). A whole-number column takes "2.5" as
   2 and "1.5" as 2, half to even, as Access does. Text is read as a `decimal` for a column other than a Single or a
   Double. Text that is no number ("True", "abc", "") is refused with `FormatException`, as Access refuses it.
+- **Text is read in two forms Access reads that .NET does not** ([#138]): an exponent written with `d` or `D`
+  ("1.5d3" is 1500, "1.5D-3" is 0.0015), and white space before and after the number that Access leaves out and .NET
+  does not - a no-break space (U+00A0), U+202F, U+3000, U+0085, U+1680, U+180E, U+2000 to U+200A, U+2028, U+2029
+  and U+205F: the characters OLE Automation's `VarR8FromStr` takes before and after "1.5", found by giving it every
+  character of the Basic Multilingual Plane, and confirmed through ACE and DAO for U+00A0, U+202F, U+3000, U+2007,
+  U+0085, U+180E, U+2028, U+205F and U+1680. A zero-width space and U+FEFF are not white space to Access, and
+  neither is a no-break space within the digits. **And it refuses two kinds of text Access refuses**, which 2.0.0 wrote: text with an exponent past
+  1,073,741,819 either way ("1e-1073741820"), with `FormatException`, which 2.0.0 wrote as 0; and a zero written with
+  a power of ten - its exponent less its digits after the point - from which Access refuses it as past the column,
+  with `OverflowException`, which 2.0.0 wrote as 0: from 10^10 for a Byte and a Long Integer ("0e10"), 10^15 for a
+  Currency, 10^19 for a Large Number, 10^20 for an Integer and 10^29 for a Decimal. For a Byte, ACE's OLE DB
+  provider refuses from 10^10, as for a Long Integer, and DAO from 10^20; the lower is taken. A Double and a Single
+  take every zero as 0, as 32-bit ACE stores it. 64-bit ACE stores another number for a zero from 10^256 to 10^308
+  in a Double ("0e256" is 1.2882297539194267E-231) and from 10^-350 to 10^-256 in a Double (to 10^-271 in a
+  Single), and refuses one from 10^309 in either and from 10^-270 to 10^-256 in a Single; this library does not
+  imitate that. Leading zeros do not change a zero's power ("00000e10" is refused for a Long Integer) and digits
+  after the point do ("0.0e10" is 0). Measured with 64-bit ACE 16 and 32-bit ACE 12 - text literals and text
+  parameters in an `INSERT` - and DAO's `AddNew`, for 191 texts in every number type (a Large Number with ACE 16
+  alone, which has it), and DAO's `CreateProperty` for a Double property (`tools/ace-text-to-float.ps1 -Forms`).
+  Every path read every text as OLE Automation's `VarR8FromStr` and its kin read it in the machine's locale, save
+  one: ACE's OLE DB provider reads text for a Byte as for a Long Integer, and wraps the number into the Byte (1234
+  is 210), which DAO and this library refuse. Neither ACE nor DAO reads in the locale of the thread (`SetThreadLocale`): both read in
+  the user's settings, so another locale was not measured, which would change this machine's settings.
 - **Text for a Double or a Single is the number Access stores for it, on every target** ([#124]): Access reads the
   text's first 20 significant digits for a Double and its first 12 for a Single, leading zeros not among them, and
   stores the double or the single nearest the number they make, a tie to the even significand; the digits after
@@ -58,8 +81,9 @@ alike - Byte, Integer, Long Integer, Large Number, Single, Double, Currency and 
   (`tools/ace-text-to-float.ps1`). The runtime's own parse did not do that on any target: of those texts .NET
   stored another double for 1,025 and another single for 1,793, rounding every digit; .NET Framework another double
   for 1,620 in a 64-bit process and 402 in a 32-bit one, and another single for 1,882, read through its double. A
-  Double or Single property given text takes it the same way, as DAO does, in the invariant culture - though in
-  fewer forms than DAO reads ([#138]).
+  Double or Single property given text takes it the same way, as DAO does, in the invariant culture, with the
+  exponent written with `d`, the white space and the refused exponents above - though in fewer forms than DAO
+  reads: in en-AU it read a property's text as it reads a row's ([#138]).
 - **A `DateTime` is its day number**, days since 30 December 1899, as Access and Java Jackcess take one: 2 January
   2020 12:00 is 43832.5 in a Double, and 43832 in a Long Integer.
 - **A number the column does not hold is refused** with `OverflowException`: `true`, which is -1, and a date in a
@@ -69,8 +93,13 @@ alike - Byte, Integer, Long Integer, Large Number, Single, Double, Currency and 
 - **A `Guid`, bytes, a `char` or any other kind is refused** with `ArgumentException`, naming the column, before
   anything is written. Access refuses a GUID and bytes.
 
-**Where Access differs:** ACE reads the text "&H10" as 16, a hexadecimal number in Visual Basic's form; this library
-does not read that form, and refuses such text with `FormatException`. And in two ranges of the least doubles,
+**Where Access differs:** ACE and DAO read some text this library refuses with `FormatException`, where .NET does
+not read the form and no rule of it was measured that is cheap to follow exactly ([#138]): "&H10" and "&O10" as 16
+and 8, hexadecimal and octal numbers in Visual Basic's form ("&HFFFFFFFF" is -1, "&10" is 8); U+2052 (a commercial
+minus sign) and U+FF04 (a fullwidth dollar sign) before or after the number, which Access leaves out; white space
+between a sign or a parenthesis and the digits ("- 1.5", "( 1.5 )"); a currency symbol before and after the number ("$1.5$");
+a group separator after the decimal point or at the end of it ("1,234.5,6" is 1234.56, "1.5," is 1.5); and in a
+locale whose decimal point is a full stop, "1.234,5" as 1.2345. And in two ranges of the least doubles,
 from 1E-308 to 1E-304 and under about 1E-321, ACE stores some text one place from the double nearest the number of
 its first 20 digits: 73 of the 13,276 texts measured, all in those ranges. "2.4703282292062328E-324", past the half
 between 0 and the least double, is 0 to ACE. Its arithmetic there was not found; this library stores the nearest

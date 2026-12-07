@@ -23,6 +23,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   1251 (`tools/access97-text-equality.ps1`). A table cursor finds the same rows, where Jet's `=` on a column with no
   index compares otherwise. A value longer than the column holds finds nothing, as before and as Jet's Seek refuses
   one. A Memo column is matched as the same text, as before.
+- **Text given for a number is read in two more forms Access reads, and two kinds of text Access refuses are
+  refused** (#138): for a row, a lookup, and a Double or Single property. Read: an exponent written with `d` or `D`
+  ("1.5d3" is 1500), and white space before and after the number that Access leaves out and .NET does not, such as
+  a no-break space (U+00A0), U+202F and U+3000; 2.0.0 refused both with `FormatException`. **Refused, text that
+  2.0.0 wrote:** text with an exponent past 1,073,741,819 either way ("1e-1073741820"), with `FormatException`,
+  which 2.0.0 wrote as 0 when its number was a zero or nearer 0 than the column holds; and for a Byte, Integer,
+  Long Integer, Large Number, Currency or Decimal column a zero written with a power of ten from which Access
+  refuses it as past the column, with `OverflowException`, which 2.0.0 wrote as 0: "0e10" for a Byte or a Long
+  Integer, and from 10^15 for a Currency, 10^19 for a Large Number, 10^20 for an Integer and 10^29 for a Decimal. A
+  Double and a Single take every zero as 0, as before and as 32-bit ACE does. Measured with 64-bit ACE 16, 32-bit
+  ACE 12 and DAO, in an en-AU locale, for 191 texts (`tools/ace-text-to-float.ps1 -Forms`):
+  [A bool, text or a date for a number](docs/data-types.md#a-bool-text-or-a-date-for-a-number). The other forms
+  Access reads, such as `&H10` and "- 1.5", are refused as before.
 
 ## [2.0.0]
 

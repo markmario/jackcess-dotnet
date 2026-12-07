@@ -449,6 +449,8 @@ public static class OleAut
         # Zero, at the edges of the powers of ten it is read as zero at: the power is the exponent less the places
         # after the point.
         '0e9', '0e10', '0e14', '0e15', '0e18', '0e19', '0e20', '0e28', '0e29', '0e255', '0e256', '0.0e256', '0.0e257',
+        '0.0e10', '0.0e11', '.0e10', '00000e10', '000.000e17', '000.000e18', '-0e10', '$1.5d3',
+        "$([char]0x2052)1.5", "1.5$([char]0xFF04)",
         '0e-255', '0e-256', '0e-270', '0e-271', '0e-350', '0e-351', ('0.' + '0' * 255), ('0.' + '0' * 256), '-0e256',
         # White space.
         ' 1.5', '1.5 ', "${tab}1.5", "1.5$tab", "${nb}1.5", "1.5$nb", "$nb${nb}1.5$nb", "${nnb}1.5", "1.5$nnb",
