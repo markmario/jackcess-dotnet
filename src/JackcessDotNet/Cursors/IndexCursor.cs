@@ -1034,6 +1034,33 @@ public sealed class IndexCursor : Cursor
                 break;
             }
         }
+        // An entry's key holds the first 255 characters of a text value, and a row is the value asked for when the
+        // whole of each is one (ValueMatch, #179). A Text row holds no more than 255, so its entry's key is its whole
+        // key, and a value asked of 255 characters or fewer, trailing spaces dropped, finds its rows under its own key.
+        // A longer value asked of a Text column, and any value asked of a Memo column, whose rows may hold more, is
+        // looked for by its rows' cut keys (TextPartsFor): from that column on, the key of the value asked does not
+        // narrow the part. Measured with ACE 16, whose = without an index finds such rows
+        // (tools/ace-long-text-equality.ps1).
+        for (int i = 0; i < columns.Count; i++)
+        {
+            if (columns[i].Column.DataType is not (DataType.Text or DataType.Memo) || values[i] is null) continue;
+            if (columns[i].Column.DataType == DataType.Text && RowValues.TextOf(values[i]!).TrimEnd(' ').Length <= 255) continue;
+            List<(byte[] From, byte[]? Before)>? cutAt;
+            try
+            {
+                cutAt = TextPartsFor(columns.Take(i + 1).ToList(), values.Take(i + 1).ToList());
+            }
+            catch (Exception e) when (e is FormatException or InvalidCastException or OverflowException)
+            {
+                // A value of an earlier column that is no value of it: no row has it, as below.
+                return new List<(byte[] From, byte[]? Before)>();
+            }
+            if (cutAt is not null || i == 0) return cutAt;
+            columns.RemoveRange(i, columns.Count - i);
+            values.RemoveRange(i, values.Count - i);
+            date = extended = null;
+            break;
+        }
         if (columns.Count == 0) return null;
 
         var parts = new List<(byte[] From, byte[]? Before)>();
@@ -1103,6 +1130,74 @@ public sealed class IndexCursor : Cursor
         {
             return new List<(byte[] From, byte[]? Before)>();
         }
+    }
+
+    /// <summary>
+    /// The parts of the index that hold every row whose value in the last of <paramref name="columns"/> - a text
+    /// column - is one with the last of <paramref name="values"/>, and whose earlier columns' values are the others,
+    /// when the value asked's own key does not find them all (#179): a row is the value asked when their whole keys
+    /// are one, and its entry holds the key of its first 255 characters only. The inline codes of a value's whole key
+    /// begin with those of any text it begins with (<see cref="TextIndexCodes.WholeInline"/>), so such a row's entry
+    /// is the earlier columns' key, the column's flag, some of the first bytes of the value asked's inline codes and
+    /// then the end marker - for each such number of bytes, one part - or, where that is longer than an entry holds,
+    /// begins with the first bytes an entry holds of those: one part more. In a descending column those bytes are
+    /// flipped, the end marker with them. Each row in them is compared whole. This assumes that two values whose
+    /// whole keys are one have the same inline codes: the inline codes of a few characters of General hold the end
+    /// marker's byte (U+0385, U+0D57, U+10D0 and others), so the inline codes cannot be read back from a key at its
+    /// first end marker, but they are made here from the value, and no two values were found with one whole key and
+    /// two runs of inline codes.
+    /// <para>
+    /// What it costs: a short search for each part, and every row of every part read and compared - the rows whose
+    /// value's inline codes are a beginning of the value asked's, among them every zero-length value, whose entry is
+    /// the flag and the end marker alone, as is the entry of a row whose first 255 characters the key leaves out
+    /// entirely. Nothing in an entry tells such a row from a shorter one. Null where none of this can be said:
+    /// Access 97's order, a value whose key is not made, earlier columns whose key is not, or earlier columns with a
+    /// Date/Time Extended value in another form than the first, which earlier versions may have keyed by its date
+    /// (<see cref="StoredExtendedDate.AsEarlierVersionsRead"/>): the caller then looks by the earlier columns alone.
+    /// </para>
+    /// </summary>
+    private static List<(byte[] From, byte[]? Before)>? TextPartsFor(List<IndexColumn> columns, List<object?> values)
+    {
+        int last = columns.Count - 1;
+        var column = columns[last].Column;
+        bool ascending = columns[last].IsAscending;
+        if (TextIndexCodes.For(column.SortOrder) is not { IsAccess97: false } codes) return null;
+        if (codes.WholeInline(RowValues.TextOf(values[last]!)) is not { } inline) return null;
+        byte[] earlier = Array.Empty<byte>();
+        if (last > 0)
+        {
+            var leading = columns.Take(last).ToList();
+            var given = values.Take(last).ToList();
+            if (!IndexKeys.CanSearch(leading, given)) return null;
+            // A Date/Time Extended value in another form than the first may be under the key earlier versions made of
+            // its date as well (PartsFor): those keys are looked under by the earlier columns alone.
+            if (StoredExtendedDate.AsEarlierVersionsRead(given, asFrom2930d3f: false).Any()) return null;
+            earlier = IndexKeys.EncodeWhole(leading, given);
+        }
+        byte flag = IndexKeys.EncodeText(codes, ascending, string.Empty)[0];
+        byte end = ascending ? TextIndexCodes.EndOfInline : unchecked((byte)~TextIndexCodes.EndOfInline);
+        var whole = new byte[earlier.Length + 1 + inline.Length];
+        earlier.CopyTo(whole, 0);
+        whole[earlier.Length] = flag;
+        for (int i = 0; i < inline.Length; i++)
+            whole[earlier.Length + 1 + i] = ascending ? inline[i] : (byte)~inline[i];
+
+        const int held = IndexKeys.MaxKeyLength - 2;   // an entry cut there ends in a digest of the rest
+        var parts = new List<(byte[] From, byte[]? Before)>();
+        for (int length = earlier.Length + 1; length <= whole.Length && length + 1 <= held; length++)
+        {
+            var from = new byte[length + 1];
+            Array.Copy(whole, from, length);
+            from[length] = end;
+            parts.Add((from, IndexEntryWalker.AfterAllBeginningWith(from)));
+        }
+        if (whole.Length + 1 > held)
+        {
+            var from = whole.AsSpan(0, Math.Min(held, whole.Length)).ToArray();
+            parts.Add((from, IndexEntryWalker.AfterAllBeginningWith(from)));
+        }
+        parts.Sort((x, y) => IndexEntryWalker.CompareKeys(x.From, y.From));
+        return parts;
     }
 
     /// <summary>

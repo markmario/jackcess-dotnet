@@ -285,9 +285,6 @@ internal sealed class TextIndexCodes
     /// <summary>For Access 97's General order, the code page of the text whose bytes it keys.</summary>
     public int CodePage => _codePage?.CodePage ?? CodePage1252.CodePage;
 
-    /// <summary>For Access 97's General order, how many bytes <paramref name="value"/> takes in the code page of the text.</summary>
-    public int ByteCount(string value) => (_codePage ?? CodePage1252).GetByteCount(value);
-
     /// <summary>True for Access 97's General order, in any code page.</summary>
     public bool IsAccess97 => _isAccess97;
 
@@ -363,6 +360,43 @@ internal sealed class TextIndexCodes
     }
 
     /// <summary>
+    /// The key of the whole of <paramref name="value"/>, its trailing spaces dropped: the key <see cref="Encode"/>
+    /// makes, but of every character, where an index entry's key holds the first 255 only. Two values whose whole keys
+    /// are one are equal as Access's <c>=</c> compares them (#179). The place of an unprintable character is told in
+    /// four bytes, where an entry's key has two, which hold the places of its first 255 characters but not those of a
+    /// long Memo's: this key is compared with another of its kind, and is no index entry's. Null for a value
+    /// <see cref="Encode"/> would make no key for, at any place in it.
+    /// </summary>
+    public byte[]? WholeKey(string value)
+    {
+        string chars = AsCodePage1252(value).TrimEnd(' ');
+        foreach (char c in chars)
+            if (CodesOf(c) is { Mark: MarkKind.Unkeyed } or { IsNotInCodePage: true }) return null;
+        return EncodeChars(chars, ascending: true, wide: true);
+    }
+
+    /// <summary>
+    /// The inline codes of the whole of <paramref name="value"/>, its trailing spaces dropped: the bytes its key begins
+    /// with, before the first end marker. A value whose whole key is another's has its inline codes, and the key of any
+    /// text that begins with it begins with the inline codes of that text, which begin these - so the entry of a row
+    /// whose value is one with <paramref name="value"/>, cut to its first 255 characters, begins with some of these
+    /// bytes and then the end marker. Null in Access 97's order, whose keys are laid out otherwise, and for a value
+    /// <see cref="WholeKey"/> is null for.
+    /// </summary>
+    internal byte[]? WholeInline(string value)
+    {
+        if (_isAccess97) return null;
+        string chars = AsCodePage1252(value).TrimEnd(' ');
+        foreach (char c in chars)
+            if (CodesOf(c) is { Mark: MarkKind.Unkeyed } or { IsNotInCodePage: true }) return null;
+        byte[] key = EncodeChars(chars, ascending: true, wide: true, out int inlineLength);
+        return key.AsSpan(0, inlineLength).ToArray();
+    }
+
+    /// <summary>The byte that ends a key's inline codes.</summary>
+    internal const byte EndOfInline = EndText;
+
+    /// <summary>
     /// The key of an object's name, as Access compares names in this order (<see cref="ObjectNames"/>): the key an
     /// index entry has for it, its trailing spaces dropped as a value's are, or with <paramref name="whole"/> the key
     /// of the whole name, its trailing spaces kept. Null for a name with a character Access keys by the characters
@@ -385,8 +419,13 @@ internal sealed class TextIndexCodes
     internal bool IsContextDependent(char c) => CodesOf(c).IsContextDependent;
 
     // The key of text that is already as a key takes it: no longer than an entry holds, and trimmed or not.
-    private byte[] EncodeChars(string str, bool ascending)
+    private byte[] EncodeChars(string str, bool ascending, bool wide = false) => EncodeChars(str, ascending, wide, out _);
+
+    // As above, with how many bytes at the start of the key are the characters' inline codes: the bytes every key of
+    // text that begins with str begins with too, a character's inline codes depending only on it and those before it.
+    private byte[] EncodeChars(string str, bool ascending, bool wide, out int inlineLength)
     {
+        inlineLength = -1;
         if (_isAccess97) return EncodeAccess97(str, ascending);
 
         var key = new List<byte>(str.Length * 2 + 8);
@@ -424,7 +463,7 @@ internal sealed class TextIndexCodes
                 (extraCodes ??= new ExtraCodes()).Add(curCharOffset, codes.Extra, codes.ExtraModifier ?? 0);
 
             if (codes.Unprintable is not null)
-                AddUnprintableCodes(curUnprintableOffset, codes.Unprintable, unprintableCodes ??= new List<byte>(), extraCodes);
+                AddUnprintableCodes(curUnprintableOffset, codes.Unprintable, unprintableCodes ??= new List<byte>(), extraCodes, wide);
 
             if (codes.CrazyFlag != 0)
             {
@@ -433,6 +472,7 @@ internal sealed class TextIndexCodes
             }
         }
 
+        inlineLength = key.Count;
         key.Add(EndText);
 
         bool hasExtra   = extraCodes is not null && extraCodes.TrimPlaceholders();
@@ -735,7 +775,7 @@ internal sealed class TextIndexCodes
         }
     }
 
-    private static void AddUnprintableCodes(int charOffset, byte[] codes, List<byte> unprintableCodes, ExtraCodes? extraCodes)
+    private static void AddUnprintableCodes(int charOffset, byte[] codes, List<byte> unprintableCodes, ExtraCodes? extraCodes, bool wide)
     {
         int unprintCharOffset = charOffset;
         if (extraCodes is not null)
@@ -743,6 +783,17 @@ internal sealed class TextIndexCodes
 
         int offset = UnprintableCountStart + UnprintableCountMultiplier * unprintCharOffset | UnprintableOffsetFlags;
 
+        // Two bytes tell the place in an entry's key; past about 8,190 characters they would tell two places alike.
+        if (wide)
+        {
+            unprintableCodes.Add((byte)(unprintCharOffset >> 24));
+            unprintableCodes.Add((byte)(unprintCharOffset >> 16));
+            unprintableCodes.Add((byte)(unprintCharOffset >> 8));
+            unprintableCodes.Add((byte)unprintCharOffset);
+            unprintableCodes.Add(UnprintableMidfix);
+            unprintableCodes.AddRange(codes);
+            return;
+        }
         unprintableCodes.Add((byte)(offset >> 8));
         unprintableCodes.Add((byte)offset);
         unprintableCodes.Add(UnprintableMidfix);

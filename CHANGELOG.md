@@ -19,10 +19,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `FindRowByKey` and `FindRowsByKey` find `ABC` by `abc`, `a-b` by `a–b`, `strasse` by `straße` and, with code page
   1251, `Москва` by `МОСКВА`, where they found only the same text. So `FindRow` and `FindRowByKey` can return
   another row than 2.0.0 did: the first row with the key of the text asked for, which may hold another case or form
-  of it. Measured with Jet 4.0 and ACE 12 through DAO's Seek and an `=` on an indexed column, in code pages 1252 and
-  1251 (`tools/access97-text-equality.ps1`). A table cursor finds the same rows, where Jet's `=` on a column with no
-  index compares otherwise. A value longer than the column holds finds nothing, as before and as Jet's Seek refuses
-  one. A Memo column is matched as the same text, as before.
+  of it - Jet keys the control characters alike, so U+0002 finds the first row of that key, which may hold U+0001,
+  and a line break of CR LF is one of CR CR, as DAO's Seek finds them (#182). Measured with Jet 4.0 and ACE 12
+  through DAO's Seek and an `=` on an indexed column, in code pages 1252, 1251 and 932
+  (`tools/access97-text-equality.ps1`). A table cursor finds the same rows, where Jet's `=` on a column with no
+  index compares otherwise. A value longer than the column holds is compared by its key as any other (#180): `PAD`
+  and three spaces finds a Text(5) column's `pad`, and `SSA` a Text(2) column's `ßa`, as Jet 4.0 and ACE 12 find
+  them. Past 255 characters the whole value is compared, as ACE 12's Seek compares it, where Jet 4.0's Seek refuses
+  the value. A Memo column is matched as the same text, as before.
+- **A lookup compares the whole of a long text value** (#179), where it compared the keys of its first 255
+  characters only, which is all an index key holds. In an Access 2000 or later file, `Cursor.FindRow` and an index
+  cursor's `FindRowByKey` and `FindRowsByKey` do not find a Memo row whose value is the one asked for in its first
+  255 characters and differs after them, nor a Text(255) row by a value of more than 255 characters, unless all that
+  is past the 255th character is spaces or the two key alike (`ß` is `ss`). So `FindRow` and `FindRowByKey` can
+  return another row than 2.0.0 did, or none. An index cursor finds the rows a table cursor finds: asked for a Memo
+  value, or a Text value of more than 255 characters, it looks under each key a row one with it can have - one short
+  search for each of the value's first inline codes, ascending or descending - and reads every row there: every row
+  whose value is a beginning of the one asked, zero-length values above all (among 20,000 rows, half of them
+  zero-length, a lookup of `abcde` read 428 pages). A Text column's lookup of 255 characters or fewer is as it was.
+  Measured with ACE 16, whose `=` on a column without an index and DAO's Seek on a Text column's index answer so, in
+  General and General - Legacy, for the values measured (`tools/ace-long-text-equality.ps1`). ACE's Seek on a Memo's
+  index and its `=` on an indexed column answer otherwise, and are not followed
+  ([Differences](docs/differences.md#where-this-library-and-java-jackcess-differ)).
 - **Text given for a number is read in two more forms Access reads, and two kinds of text Access refuses are
   refused** (#138): for a row's value, a Double or Single property's, and a closest-row or range lookup through an
   index. Read: an exponent written with `d` or `D` ("1.5d3" is 1500), and white space before and after the number
