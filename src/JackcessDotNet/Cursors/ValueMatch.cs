@@ -10,7 +10,8 @@ namespace JackcessDotNet;
 /// <item>Text is equal as its column's sort order has it, which is what Access's <c>=</c> and a unique index go
 /// by (measured in General - Legacy and General: 'abc' is 'ABC', 'a' is 'a ' with a space after it, 'ss' is
 /// 'ß'; 'e' is not 'é', and '7' is not '007'): two values are equal when their index keys are, in the orders
-/// whose keys this library writes, and in an Access 97 file's Text column, as Jet's index has them (#167). Where no
+/// whose keys this library writes - the keys of the whole values, not of their first 255 characters only, as an
+/// index entry's is (#179) - and in an Access 97 file's Text column, as Jet's index has them (#167). Where no
 /// key is made - a sort order this library does not write, a character Access keys by its neighbours, a character
 /// an Access 97 file's code page has not - and in an Access 97 file's Memo column, text is equal when it is the same
 /// text, character for character. A text column is looked in for text and nothing else: a number looked for is the text that
@@ -94,7 +95,12 @@ internal static class ValueMatch
     }
 
     /// <summary>
-    /// Whether two values of a text column are equal as the column's sort order has it: their keys are one. In an
+    /// Whether two values of a text column are equal as the column's sort order has it: the keys of the whole values,
+    /// their trailing spaces dropped, are one (<see cref="TextIndexCodes.WholeKey"/>). That is what ACE 16's <c>=</c>
+    /// on a column without an index answers in General and General - Legacy, and DAO's Seek on a Text column's index
+    /// (tools/ace-long-text-equality.ps1, #179): a value that is a row's in its first 255 characters and differs after
+    /// them is not that row's, where ACE's Seek on a Memo's index and its <c>=</c> on an indexed column answer
+    /// otherwise (docs/cursors-and-rows.md#text). In an
     /// Access 97 file that is so for a Text column, as Jet's index takes its values (#167): measured with Jet 4.0 and
     /// ACE 12 in code pages 1252 and 1251 (tools/access97-text-equality.ps1), where Jet's <c>=</c> without an index
     /// compares otherwise. A value longer than such a column holds - in bytes of the file's code page - is no value of
@@ -108,8 +114,8 @@ internal static class ValueMatch
             && TextIndexCodes.For(column.SortOrder) is { } inCodePage && inCodePage.ByteCount(asked) > column.LengthInBytes)
             return false;
         if ((column.DataType == DataType.Text || !access97)
-            && TextIndexCodes.For(column.SortOrder) is { } codes && codes.CanEncode(stored) && codes.CanEncode(asked))
-            return codes.Encode(stored, ascending: true).AsSpan().SequenceEqual(codes.Encode(asked, ascending: true));
+            && TextIndexCodes.For(column.SortOrder) is { } codes && codes.WholeKey(stored) is { } held && codes.WholeKey(asked) is { } wanted)
+            return held.AsSpan().SequenceEqual(wanted);
         return string.Equals(stored, asked, StringComparison.Ordinal);
     }
 

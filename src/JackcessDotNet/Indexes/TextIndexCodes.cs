@@ -363,6 +363,20 @@ internal sealed class TextIndexCodes
     }
 
     /// <summary>
+    /// The key of the whole of <paramref name="value"/>, its trailing spaces dropped: the key <see cref="Encode"/>
+    /// makes, but of every character, where an index entry's key holds the first 255 only. Two values whose whole keys
+    /// are one are equal as Access's <c>=</c> compares them (#179). Null for a value <see cref="Encode"/> would make
+    /// no key for, at any place in it.
+    /// </summary>
+    public byte[]? WholeKey(string value)
+    {
+        string chars = AsCodePage1252(value).TrimEnd(' ');
+        foreach (char c in chars)
+            if (CodesOf(c) is { Mark: MarkKind.Unkeyed } or { IsNotInCodePage: true }) return null;
+        return EncodeChars(chars, ascending: true);
+    }
+
+    /// <summary>
     /// The key of an object's name, as Access compares names in this order (<see cref="ObjectNames"/>): the key an
     /// index entry has for it, its trailing spaces dropped as a value's are, or with <paramref name="whole"/> the key
     /// of the whole name, its trailing spaces kept. Null for a name with a character Access keys by the characters

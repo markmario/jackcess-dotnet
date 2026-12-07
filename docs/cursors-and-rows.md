@@ -153,6 +153,18 @@ General - Legacy and General): `'abc'` is `'ABC'`, `'a'` is `'a '`, `'ss'` is `'
 `'7'` is not `'007'`. Where this library makes no key for the text (another sort order, a character keyed by its
 neighbours) it is equal when it is the same text. Text is never read as a number.
 
+The whole of a value is compared, however long it is, its trailing spaces dropped ([#179]). An index key holds a
+value's first 255 characters only, and a lookup is not cut there: two Memo values that are one in their first 255
+characters and differ after them are two values, and a value longer than a Text(255) column holds finds no row,
+unless all it has past the 255th character is spaces. That is what ACE 16's `=` on a column without an index
+answers, in General - Legacy and in General, and what DAO's Seek on a Text column's index finds
+(`tools/ace-long-text-equality.ps1`). Through an index ACE answers otherwise, and not alike in the two orders: its
+Seek on a Memo's index finds the first row that begins with a 255-character value asked, and nothing for a longer
+one, not even a row that holds it; its `=` on an indexed column in General - Legacy compares the first 255
+characters only, and in General found nothing for a value of 255 characters or more. A table cursor and an index
+cursor here find the same rows, the ones the `=` without an index finds
+([Differences](differences.md#where-this-library-and-java-jackcess-differ)).
+
 In an Access 97 file, a Text column's values are equal when their keys in Access 97's General order are, in the
 file's code page ([Text in a code page](file-formats.md#text-in-a-code-page)), as Jet's index takes them ([#167]):
 `'abc'` is `'ABC'`, `'ß'` is `'ss'`, `'Æ'` is `'AE'`, `'²'` is `'2'`, `'a-b'` is `'a–b'` and `'a—b'`, `'it's'` is
@@ -300,3 +312,4 @@ where Jackcess finds one.
 [#141]: https://github.com/markmario/jackcess-dotnet/issues/141
 [#143]: https://github.com/markmario/jackcess-dotnet/issues/143
 [#167]: https://github.com/markmario/jackcess-dotnet/issues/167
+[#179]: https://github.com/markmario/jackcess-dotnet/issues/179

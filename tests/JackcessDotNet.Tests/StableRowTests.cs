@@ -386,6 +386,68 @@ public sealed class StableRowTests : IDisposable
         Assert.Equal(3, table.CreateIndexCursor().FindRowByKey((short)3)!["Id"]);
     }
 
+    // 'a*255+x*45' is 255 of a then 45 of x, and 'sp' a space, as tools/ace-long-text-equality.ps1 writes a value.
+    private static string Runs(string spec)
+        => string.Concat(spec.Split('+').Select(run => run.Split('*') is var p
+            ? string.Concat(Enumerable.Repeat(p[0] == "sp" ? " " : p[0], p.Length > 1 ? int.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture) : 1))
+            : ""));
+
+    private static int[] AllFound(Cursor cursor, string column, string value)
+    {
+        var ids = new List<int>();
+        for (var row = cursor.FindRow(column, value); row is not null; row = cursor.FindNextRow(column, value)) ids.Add((int)row["Id"]!);
+        ids.Sort();
+        return ids.ToArray();
+    }
+
+    /// <summary>
+    /// Text is compared whole, past the 255 characters an index key holds (#179). Assets/ace-long-text-equality.tsv
+    /// is what ACE 16 found (tools/ace-long-text-equality.ps1) in General - Legacy and in General, in a table of the
+    /// same rows: its <c>=</c> on a column without an index compares the whole value as the sort order compares
+    /// text, its trailing spaces dropped, and DAO's Seek on a Text(255) column finds the row that <c>=</c> finds
+    /// first. A table cursor and an index cursor find those rows, in a Text(255) and in a Memo column.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SortOrders))]
+    public void Text_is_compared_whole_past_the_255_characters_an_index_key_holds(FileFormat format)
+    {
+        string order = format == FileFormat.Access2000 ? "GeneralLegacy" : "General";
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Assets", "ace-long-text-equality.tsv"));
+        // "# Rows of Keyed and Plain (Text(255)): 1 a*255; 2 a*254+b; ..." and the same of MemoKeyed and MemoPlain.
+        IEnumerable<(int Id, string Value)> RowsOf(string header)
+            => lines.Single(l => l.StartsWith(header, StringComparison.Ordinal)).Substring(header.Length).Split(';')
+                .Select(r => r.Trim().Split(' ')).Select(p => (int.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture), p[1]));
+
+        using var db = Database.Create(_path, format);
+        var table = db.CreateTable("T", new[]
+        {
+            new ColumnDefinition("Id", DataType.Int32), new ColumnDefinition("Code", DataType.Text) { MaxLength = 255 },
+            new ColumnDefinition("Note", DataType.Memo),
+        }, new[] { "Id" }, new[] { new IndexDefinition("ByCode", "Code"), new IndexDefinition("ByNote", "Note") });
+        foreach (var (id, value) in RowsOf("# Rows of Keyed and Plain (Text(255)): ")) table.Insert(new Row { ["Id"] = id, ["Code"] = Runs(value) });
+        foreach (var (id, value) in RowsOf("# Rows of MemoKeyed and MemoPlain (Memo): ")) table.Insert(new Row { ["Id"] = id, ["Note"] = Runs(value) });
+
+        int checkedAnswers = 0;
+        foreach (var cells in lines.Where(l => !l.StartsWith("#", StringComparison.Ordinal)).Select(l => l.Split('\t')).Where(c => c[0] == order))
+        {
+            string column = cells[2] is "Plain" or "Keyed" ? "Code" : "Note";
+            int[] found = cells[4] == "-" ? new int[0] : cells[4].Split(',').Select(i => int.Parse(i, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            string text = Runs(cells[3]);
+            if (cells[1] == "seek" && column == "Code")
+            {
+                Assert.Equal(found.FirstOrDefault(), table.CreateIndexCursor("ByCode").FindRowByKey(text)?["Id"] as int? ?? 0);
+                checkedAnswers++;
+            }
+            if (cells[1] != "literal" || cells[2] is not ("Plain" or "MemoPlain")) continue;
+            Assert.True(found.SequenceEqual(AllFound(table.CreateCursor(), column, text)), $"{column} = {cells[3]}, by a table cursor");
+            Assert.True(found.SequenceEqual(AllFound(table.CreateIndexCursor("By" + column), column, text)), $"{column} = {cells[3]}, by its index");
+            Assert.True(found.SequenceEqual(table.CreateIndexCursor("By" + column).FindRowsByKey(text).Select(r => (int)r["Id"]!).OrderBy(i => i)),
+                $"{column} = {cells[3]}, by its index's key");
+            checkedAnswers++;
+        }
+        Assert.Equal(3 * 32, checkedAnswers);
+    }
+
     // ── The columns' own rules ───────────────────────────────────────────────
 
     [Fact]

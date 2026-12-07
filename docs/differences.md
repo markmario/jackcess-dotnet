@@ -148,6 +148,13 @@ Where Access and Jackcess differ, Access is followed. Each of these is described
   `findClosestRowByEntry` and `newEntryIterable` are `IndexCursor.FindRowByKey`, `FindClosestRowByKey` and
   `FindRowsByKey`, and the start and end entries `CursorBuilder` takes are an `IndexRange`'s `StartKey` and `EndKey`
   ([Index cursors and joins](cursors-and-rows.md#index-cursors-and-joins)).
+- **Text a lookup asks for** is equal to a row's as the column's sort order has it, where Jackcess compares the
+  text exactly. The whole of a long value is compared, as ACE's `=` on a column without an index compares it
+  ([#179]), and an index cursor finds the same rows. Access's own lookups through an index do not: ACE's Seek on a
+  Memo's index finds a row by its first 255 characters and nothing for a longer value, and its `=` on an indexed
+  column compares the first 255 characters only, in General - Legacy, or found nothing for a value that long, in
+  General. One rule cannot answer as both, and this library follows the `=` without an index, which compares
+  every character, wherever the row is found from ([Text](cursors-and-rows.md#text)).
 - **A file open to be written** is kept from other writers by the file's sharing, where Java Jackcess takes no lock
   and says a file must not be written by two programs at once; both open a file read-only when asked, and Java
   Jackcess also opens one it cannot write to read-only without being asked, which this library leaves to the
@@ -180,3 +187,4 @@ an import makes a Large Number only in a format that has one, as Java Jackcess d
 [#28]: https://github.com/markmario/jackcess-dotnet/issues/28
 [#32]: https://github.com/markmario/jackcess-dotnet/issues/32
 [#58]: https://github.com/markmario/jackcess-dotnet/issues/58
+[#179]: https://github.com/markmario/jackcess-dotnet/issues/179

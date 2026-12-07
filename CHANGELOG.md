@@ -23,6 +23,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   1251 (`tools/access97-text-equality.ps1`). A table cursor finds the same rows, where Jet's `=` on a column with no
   index compares otherwise. A value longer than the column holds finds nothing, as before and as Jet's Seek refuses
   one. A Memo column is matched as the same text, as before.
+- **A lookup compares the whole of a long text value** (#179), where it compared the keys of its first 255
+  characters only, which is all an index key holds. In an Access 2000 or later file, `Cursor.FindRow` and an index
+  cursor's `FindRowByKey` and `FindRowsByKey` do not find a Memo row whose value is the one asked for in its first
+  255 characters and differs after them, nor a Text row by a value longer than the column holds, unless all that is
+  past the 255th character is spaces. So `FindRow` and `FindRowByKey` can return another row than 2.0.0 did, or
+  none. Measured with ACE 16, whose `=` on a column without an index and DAO's Seek on a Text column's index
+  answer so, in General and General - Legacy (`tools/ace-long-text-equality.ps1`). ACE's Seek on a Memo's index
+  and its `=` on an indexed column answer otherwise, and are not followed
+  ([Differences](docs/differences.md#where-this-library-and-java-jackcess-differ)).
 
 ## [2.0.0]
 
