@@ -65,11 +65,13 @@
     (65001), DAO 3.6's CreateDatabase fails ("Not a valid password").
 
     The fixtures of 874, 936, 949, 950, 1250, 1253 to 1258 and cp932-password were made with ACE 12, which made and
-    read every one. DAO 3.6 did not make those of 936, 949 and 950: on each of three runs it made none of the three
-    ("Not a valid password"), but on one run 949's, which it then could not open again in 949. Nor does it list the
-    tables of cp932-password in a process of code page 1252 (no object named '\': the table's name, 表, holds the byte
-    0x5C), which ACE 12 lists; and on one run it did not make that file. Where both read a file, they read it alike,
-    line for line. NewPassword set a password of 20 bytes in 932 and refused one of 21 and one of 40 ("Not a valid
+    read every one. DAO 3.6 is erratic with 936, 949, 950 and cp932-password: on any run it may fail to make a file
+    ("Not a valid password"), make one it cannot then read, or make and read it whole, and then its readings are ACE
+    12's. In eight runs: 936 not made seven times, made but not read once; 949 not made four times, made but not
+    read twice, made and read whole twice; 950 not made seven times, made but not read once; cp932-password made six
+    times but its tables not listed in a process of code page 1252 ("could not find the object '•\'": 表, bytes 95
+    5C, read as 1252), which ACE 12 lists, and not made twice. Where both read a file, they read it alike, line for
+    line. NewPassword set a password of 20 bytes in 932 and refused one of 21 and one of 40 ("Not a valid
     password"). In 1253 DAO found the table Πόλεις by ΠΌΛΕΙς, whose keys differ (#176), and found no row of ς by Σ or
     σ. In 1258 it read and found the values and the table as they were made, with their combining marks; asked for
     a composed letter 1258 has not (Hà Nội), it converted it to ?, as Windows converts text to it, and found nothing.

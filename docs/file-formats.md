@@ -169,18 +169,21 @@ others, one of each kind: `access97-cp936.mdb` (two bytes a character), `access9
 pairs 1252 has), `access97-cp1253.mdb` (one, with case pairs 1252 does not have) and `access97-cp1258.mdb` (combining
 marks), and `access97-cp932-password.mdb` beside them.
 
-Jet 4.0's DAO 3.6 did not make these files in 936, 949 and 950: on each of three runs it made none of the three
-("Not a valid password"), but on one run 949's, which it then could not open again in 949. The files of the other
-code pages it made and read as ACE 12 did, when they were first measured ([#154]). It also does not list the tables
-of `access97-cp932-password.mdb` in a process of code page 1252, where ACE 12 does: the table's name, 表, holds the
-byte 0x5C, the backslash in 1252, and Jet reported no object named "\"; on one of the three runs it did not make
-that file either.
+Jet 4.0's DAO 3.6 is erratic with 936, 949 and 950, and with `access97-cp932-password.mdb`: on any run it may fail
+to make a file ("Not a valid password"), make one it cannot then read, or make and read it whole, and when it reads
+one whole its readings are ACE 12's, line for line. In eight runs: 936 was not made seven times and made but not
+read once; 949 not made four times, made but not read twice, and made and read whole twice; 950 not made seven times
+and made but not read once. `access97-cp932-password.mdb` it made six times without then listing its tables in a
+process of code page 1252 - "The Microsoft Jet database engine could not find the object '•\'", the table's name 表,
+bytes 95 5C, read as 1252 - and twice did not make it; ACE 12 lists them. The files of the other code pages it made
+and read as ACE 12 did, when they were first measured ([#154]).
 
 Through an index cursor and a table cursor alike, a value whose characters the file's code page holds is found as
 DAO's Seek found it, in every one of these files, read in its own code page and in 1252: in 1253, Σ and σ find no
 row of ς, as Seek found none (the bytes of ς and Σ are ò and Ó in 1252). A value with a character the code page
 lacks is not: DAO converts it to the code page as it converted the values it stored, with Windows' best fit or ?,
-and finds the row stored so, where this library finds none (it looks for the text itself, which no row holds). In
+and finds the row stored so, where this library finds none (it looks for the text itself, which no row holds;
+[#190]). In
 the records: in 936, naïve (stored na?ve); in 932, naïve; in 1250 and 1253, Москва (stored as ??????), and café in
 1253; in 1258, Москва; in 1251, café and Ελλάδα; and read as 1252, Москва in 1250, 1251, 1253 and 1258, ＡＢＣ in 932
 and 936, and ΕΛΛΆΔΑ in 1251 and 1253.
@@ -209,3 +212,4 @@ Windows' tables and elsewhere .NET's own; the tests check three of 932's on both
 [#85]: https://github.com/markmario/jackcess-dotnet/issues/85
 [#154]: https://github.com/markmario/jackcess-dotnet/issues/154
 [#176]: https://github.com/markmario/jackcess-dotnet/issues/176
+[#190]: https://github.com/markmario/jackcess-dotnet/issues/190

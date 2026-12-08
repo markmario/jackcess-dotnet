@@ -455,10 +455,11 @@ public sealed class Access97ReadTests
     // and code page 1252. Assets/access97-cp936.mdb, access97-cp1250.mdb, access97-cp1253.mdb, access97-cp1258.mdb and
     // access97-cp932-password.mdb were made the same way by ACE 12 (32-bit DAO 12), of the files the script made in each
     // of Windows' other ANSI code pages: those were all read here as DAO read them, and these are kept, one of each kind.
-    // Jet 4.0's DAO failed on all three files of 936, 949 and 950 on each of three runs: it made none of them ("Not a
-    // valid password"), but for one run that made 949's and could not read it again in 949. It did not list the tables
-    // of access97-cp932-password.mdb in a process of code page 1252 (its table's name holds the byte 0x5C, and Jet
-    // reported no object named ''), which ACE 12 lists.
+    // Jet 4.0's DAO is erratic with 936, 949 and 950 and with access97-cp932-password.mdb: on any run it may fail to
+    // make a file ("Not a valid password"), make one it cannot then read, or make and read it whole, its readings then
+    // ACE 12's. In eight runs it read 949's whole twice and no 936 or 950 file whole; it made cp932-password six times
+    // without listing its tables in a process of code page 1252 ("could not find the object '•\'": the table's name,
+    // bytes 95 5C, read as 1252), which ACE 12 lists, and twice did not make it.
 
     /// <summary>The lines DAO read of the fixture with <paramref name="codePage"/>, each without the code page that leads it.</summary>
     private static List<string[]> AsDaoRead(string fixture, int codePage)
