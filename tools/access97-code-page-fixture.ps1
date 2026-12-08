@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Makes Access 97 files on machines of other code pages - code page 1251 (Cyrillic) and 932 (Japanese) - and
-    records what Jet 4.0 reads of them there and on a machine of code page 1252.
+    Makes Access 97 files in processes of Windows' ANSI code pages - 874, 932, 936, 949, 950 and 1250 to 1258 - with
+    Jet 4.0's DAO 3.6 or ACE 12's DAO, and records what that DAO reads of them there and in a process of code page 1252.
 
 .DESCRIPTION
     Jet keeps an Access 97 (Jet 3) file's text - values, and the names of tables, columns and indexes - in a code
@@ -17,8 +17,8 @@
 
     A process can be given a code page of its own: Windows 10 1903 and later read <activeCodePage> in an
     application's manifest, and Windows 11 takes a locale's name there (ru-RU, ja-JP). So the script builds a small
-    32-bit .NET Framework program - DAO 3.6, Jet 4.0's DAO, is 32-bit only - once for each code page, with that
-    code page in its manifest, and has it make and read the files. Nothing of this library takes part.
+    32-bit .NET Framework program - DAO 3.6, Jet 4.0's DAO, is 32-bit only, and so is ACE 12's - once for each code
+    page, with that code page in its manifest, and has it make and read the files. Nothing of this library takes part.
 
       access97-cp1251.mdb           made with code page 1251: a table, a Text column and an index named in Cyrillic,
                                     and rows of Cyrillic, Ukrainian, Western and Greek text.
@@ -28,7 +28,10 @@
       access97-cp874.mdb, access97-cp936.mdb, access97-cp949.mdb, access97-cp950.mdb, access97-cp1250.mdb and
       access97-cp1253.mdb to access97-cp1258.mdb
                                     made with each of Windows' other ANSI code pages: names in its script, and nine
-                                    values, of its own text and of others'.
+                                    values, of its own text and of others'. 1258's are written as 1258 holds
+                                    Vietnamese - a base letter and a combining mark (U+0300, U+0301, U+0303, U+0309,
+                                    U+0323) where 1258 has not the letter with its mark - and also sought in Windows'
+                                    composed forms; 1253's ς is also sought as Σ and σ.
       access97-cp932-password.mdb   made with code page 932 and dbLangJapanese, with a database password of ten
                                     Japanese characters, the 20 bytes the header holds.
 
@@ -38,15 +41,21 @@
       row     <Id> <value>          every row of the table;
       seek    <asked> <Id or ->     a Seek on the text index for each value, and for its upper- and lower-case forms;
       tabledef <asked> <name or ->  TableDefs looked up by the table's name, and by its upper- and lower-case forms;
-      password <asked> <opens or refused>.
+      password <asked> <opens or refused>;
+      newpassword <password> <bytes> <set or refused>
+                                    NewPassword asked, when the file is made, for a password, and for 21 and 40
+                                    bytes (cp932-password), led by the code page it was made with.
     A value that DAO converted to the code page is in the file as the code page has it: a character the code page
     lacks became the character Windows' best fit gives, or a question mark.
 
     The files are not the same bytes on every run, so they are committed, and this script is the record of how they
-    were made. Of the files of 874, 949, 950, 1254, 1255, 1256 and 1257, none is committed: each was measured, and read
-    as DAO read it, and access97-cp936.mdb, access97-cp1250.mdb, access97-cp1253.mdb and access97-cp1258.mdb are kept,
-    one of each kind. It needs Windows 11 (or a Windows 10 whose activeCodePage takes a locale's name), the .NET SDK, and
-    32-bit DAO 3.6 (DAO.DBEngine.36, part of Windows):
+    were made. Committed, each with the engine that made it: cp1251, cp932 and cp1251-password with DAO 3.6, and
+    cp936, cp1250, cp1253, cp1258 and cp932-password with ACE 12, one of each kind. Run with no -OutDir, the script
+    makes those, each with its engine, and writes them into the tests' Assets; any other fixture, or another engine,
+    is made only into a folder given with -OutDir. Each file is made and read in a scratch folder and copied out only
+    when every step succeeded, and the script exits with an error naming any that did not, leaving the files it would
+    have written as they were. It needs Windows 11 (or a Windows 10 whose activeCodePage takes a locale's name), the
+    .NET SDK, 32-bit DAO 3.6 (DAO.DBEngine.36, part of Windows) and 32-bit ACE 12 (DAO.DBEngine.120):
       pwsh tools/access97-code-page-fixture.ps1
 
     Measured with it, on Windows 11 with Jet 4.0's DAO 3.6 and ACE 12's DAO (-EngineProgId DAO.DBEngine.120): both
@@ -55,33 +64,56 @@
     General order on the bytes, so that one table of keys serves every code page. With the code page set to UTF-8
     (65001), DAO 3.6's CreateDatabase fails ("Not a valid password").
 
-    The fixtures of 874, 936, 949, 950, 1250, 1253 to 1258 and cp932-password were made with ACE 12
-    (-EngineProgId DAO.DBEngine.120): in 936, 949 and 950 DAO 3.6 failed, on each of two runs, to make one of the three
-    files or to open one again in its own code page ("Not a valid password"), a different one each time; ACE 12 made
-    and read every one. Where both read a file, they read it alike, line for line. Neither engine's NewPassword sets a
-    password of more than 20 bytes in 932 ("Not a valid password"): twenty Japanese characters, 40 bytes, nor a letter
-    and ten, 21. In 1253 DAO found the table Πόλεις by ΠΌΛΕΙς, whose keys differ (#176). In 1258 it wrote ? for a
-    Vietnamese letter that 1258 has only as a letter and a combining mark (Nội as N?i), as Windows converts text to it,
-    and found no table by the name it had made it with.
+    The fixtures of 874, 936, 949, 950, 1250, 1253 to 1258 and cp932-password were made with ACE 12, which made and
+    read every one. DAO 3.6 is erratic with 936, 949, 950 and cp932-password: on any run it may fail to make a file
+    ("Not a valid password"), make one it cannot then read, or make and read it whole, and then its readings are ACE
+    12's. In eight runs: 936 not made seven times, made but not read once; 949 not made four times, made but not
+    read twice, made and read whole twice; 950 not made seven times, made but not read once; cp932-password made six
+    times but its tables not listed in a process of code page 1252 ("could not find the object '•\'": 表, bytes 95
+    5C, read as 1252), which ACE 12 lists, and not made twice. Where both read a file, they read it alike, line for
+    line. NewPassword set a password of 20 bytes in 932 and refused one of 21 and one of 40 ("Not a valid
+    password"). In 1253 DAO found the table Πόλεις by ΠΌΛΕΙς, whose keys differ (#176), and found no row of ς by Σ or
+    σ. In 1258 it read and found the values and the table as they were made, with their combining marks; asked for
+    a composed letter 1258 has not (Hà Nội), it converted it to ?, as Windows converts text to it, and found nothing.
 
 .EXAMPLE
     pwsh tools/access97-code-page-fixture.ps1
-    pwsh tools/access97-code-page-fixture.ps1 -EngineProgId DAO.DBEngine.120 -Fixture cp874,cp1250
+    pwsh tools/access97-code-page-fixture.ps1 -Fixture cp874,cp1250 -OutDir $env:TEMP\fixtures
+    pwsh tools/access97-code-page-fixture.ps1 -EngineProgId DAO.DBEngine.36 -Fixture cp936 -OutDir $env:TEMP\fixtures
 #>
 [CmdletBinding()]
 param(
-    # Where to write the files (tests/JackcessDotNet.Tests/Assets when not given).
+    # Where to write the files. Not given, the committed fixtures are written into tests/JackcessDotNet.Tests/Assets,
+    # each made with the engine it was made with; any other fixture, or another engine, needs a folder given here.
     [string]$OutDir,
-    # The DAO engine, by ProgID: DAO.DBEngine.36 is Jet 4.0, DAO.DBEngine.120 the ACE 12 of Access 2007.
-    [string]$EngineProgId = 'DAO.DBEngine.36',
-    # The fixtures to make (every one when not given): cp1251, cp932, cp874, cp1250 and the like, cp1251-password,
-    # cp932-password.
+    # The DAO engine, by ProgID, for every fixture made: DAO.DBEngine.36 is Jet 4.0, DAO.DBEngine.120 the ACE 12 of
+    # Access 2007. Not given, a committed fixture's own, and ACE 12 for the others.
+    [string]$EngineProgId,
+    # The fixtures to make, as names or one string of names with commas (every committed one when not given): cp1251,
+    # cp932, cp874, cp936, cp949, cp950, cp1250, cp1253 to cp1258, cp1251-password, cp932-password.
     [string[]]$Fixture
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot '..\tests\JackcessDotNet.Tests\Assets' }
+$assets = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\tests\JackcessDotNet.Tests\Assets'))
+# The committed fixtures, and the engine each was made with.
+$committed = [ordered]@{
+    'cp1251' = 'DAO.DBEngine.36'; 'cp932' = 'DAO.DBEngine.36'; 'cp1251-password' = 'DAO.DBEngine.36'
+    'cp936' = 'DAO.DBEngine.120'; 'cp1250' = 'DAO.DBEngine.120'; 'cp1253' = 'DAO.DBEngine.120'; 'cp1258' = 'DAO.DBEngine.120'
+    'cp932-password' = 'DAO.DBEngine.120'
+}
+# pwsh -File passes -Fixture cp874,cp1250 as one string.
+$Fixture = @($Fixture | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if (-not $Fixture) { $Fixture = @($committed.Keys) }
+if (-not $OutDir) {
+    foreach ($name in $Fixture) {
+        if (-not $committed.Contains($name)) { throw "$name is not a committed fixture: give -OutDir to make it." }
+        if ($EngineProgId -and $EngineProgId -ne $committed[$name]) { throw "$name is committed as $($committed[$name]) made it: give -OutDir to make it with $EngineProgId." }
+    }
+    $OutDir = $assets
+}
 $OutDir = [IO.Path]::GetFullPath($OutDir)
+New-Item -ItemType Directory -Force $OutDir | Out-Null
 
 $program = @'
 using System;
@@ -112,12 +144,22 @@ static class Fixture
         // The passwords tried besides the password itself, its lower case, the password with its bytes in code page
         // 1252, and none.
         public string[] AlsoTried = new string[0];
+        // Passwords NewPassword is asked to set before the password itself, to record what it refuses.
+        public string[] TooLong = new string[0];
+        // Values sought besides each value and its upper and lower case.
+        public string[] AlsoSought = new string[0];
     }
 
     // A table, a column and an index named in the code page's script, and nine values: its own text, and text of
     // others, which the code page may lack.
     static Spec Named(string table, string column, string index, params string[] values)
         => new Spec { Table = table, Column = column, Index = index, Values = values };
+
+    static Spec With(Spec spec, params string[] alsoSought)
+    {
+        spec.AlsoSought = alsoSought;
+        return spec;
+    }
 
     static Spec For(string name)
     {
@@ -128,15 +170,22 @@ static class Fixture
             case "cp949":  return Named("도시", "이름", "이름순", "서울", "부산", "한국어", "漢字", "Москва", "ＡＢＣ", "naïve", "€100", "Abc");
             case "cp950":  return Named("城市", "名稱", "依名稱", "臺北", "高雄", "繁體", "漢字", "Москва", "ＡＢＣ", "naïve", "€100", "Abc");
             case "cp1250": return Named("Miejscowość", "Nazwa", "WgNazwy", "Łódź", "Kraków", "Žižkov", "Ąę", "Ostrava", "€100", "café", "Москва", "Abc");
-            case "cp1253": return Named("Πόλεις", "Όνομα", "ΚατάΌνομα", "Αθήνα", "Θεσσαλονίκη", "Ελλάδα", "ΆΈΉ", "ς", "€100", "café", "Москва", "Abc");
+            // ς is sought as Σ and σ too: .NET Framework's invariant upper case leaves ς as it is.
+            case "cp1253": return With(Named("Πόλεις", "Όνομα", "ΚατάΌνομα", "Αθήνα", "Θεσσαλονίκη", "Ελλάδα", "ΆΈΉ", "ς", "€100", "café", "Москва", "Abc"),
+                                       "Σ", "σ");
             case "cp1254": return Named("Şehirler", "Ad", "AdaGöre", "İstanbul", "ıspanak", "Ankara", "Iğdır", "Çorum", "€100", "café", "Москва", "Abc");
             case "cp1255": return Named("ערים", "שם", "לפישם", "ירושלים", "תל אביב", "שָׁלוֹם", "חיפה", "₪100", "€100", "café", "Москва", "Abc");
             case "cp1256": return Named("مدن", "اسم", "حسبالاسم", "القاهرة", "دبي", "مُحَمَّد", "پارسی", "€100", "café", "œuvre", "Москва", "Abc");
             case "cp1257": return Named("Miestai", "Pavadinimas", "PagalPavadinimą", "Vilnius", "Šiauliai", "Ąžuolas", "Rīga", "Tallinn", "€100", "café", "Москва", "Abc");
-            case "cp1258": return Named("ThànhPhố", "Tên", "TheoTên", "Hà Nội", "Hồ Chí Minh", "Đà Nẵng", "Huế", "Việt", "€100", "café", "Москва", "Abc");
+            // Vietnamese as 1258 holds it: a base letter it has, then a combining mark - U+0300, U+0301, U+0303, U+0309 or
+            // U+0323, each a byte of 1258 - where the letter with its mark is not in 1258. Sought also as Windows'
+            // composed forms (Hà Nội), which it converts to 1258 with a ? for each letter 1258 has not.
+            case "cp1258": return With(Named("Tha\u0300nhPh\u00F4\u0301", "T\u00EAn", "TheoT\u00EAn",
+                                            "Ha\u0300 N\u00F4\u0323i", "H\u00F4\u0300 Chi\u0301 Minh", "\u0110a\u0300 N\u0103\u0303ng", "Hu\u00EA\u0301",
+                                            "Vi\u00EA\u0323t", "\u01A1\u0309", "café", "Москва", "Abc"),
+                                       "Hà Nội", "Huế", "ở");
             // A password of ten characters, 20 bytes in code page 932: the header's 20, with no zero after them. DAO's
-            // NewPassword refuses one of more bytes ("Not a valid password"): 40, and 21, with the header's 20 ending in
-            // the first byte of a character.
+            // NewPassword refuses one of more bytes ("Not a valid password"): it is asked for 21 and 40 (TooLong).
             case "cp932-password": return new Spec
             {
                 Locale    = Japanese,
@@ -145,6 +194,8 @@ static class Fixture
                 Index     = "名前順",
                 Password  = "パスワードパスワード",
                 AlsoTried = new[] { "パスワードパスワ", "パスワードパスワードX", "パスワードパスワードパ" },
+                // 21 bytes and 40: NewPassword refuses both.
+                TooLong   = new[] { "パスワードパスワードX", "パスワードパスワードパスワードパスワード" },
                 Values    = new[] { "はい" },
             };
             case "cp1251": return new Spec
@@ -201,12 +252,12 @@ static class Fixture
         var spec = For(args[1]);
         string path = args[2];
         dynamic engine = Activator.CreateInstance(Type.GetTypeFromProgID(args[3], true));
-        if (args[0] == "make") Make(engine, spec, path);
+        if (args[0] == "make") Make(engine, spec, path, args[4]);
         else Read(engine, args[1], spec, path, args[4]);
         return 0;
     }
 
-    static void Make(dynamic engine, Spec spec, string path)
+    static void Make(dynamic engine, Spec spec, string path, string tsv)
     {
         if (File.Exists(path)) File.Delete(path);
         dynamic db = engine.CreateDatabase(path, spec.Locale, DbVersion30);
@@ -224,9 +275,28 @@ static class Fixture
         db.Close();
         if (spec.Password != null)
         {
+            string acp = GetACP().ToString();
+            var lines = new List<string>();
+            foreach (string tooLong in spec.TooLong)
+            {
+                db = engine.OpenDatabase(path, true, false);
+                string why = null;
+                try { db.NewPassword("", tooLong); }
+                catch (COMException e) { why = e.Message; }
+                db.Close();
+                lines.Add(acp + "\tnewpassword\t" + tooLong + "\t" + Encoding.Default.GetByteCount(tooLong) + "\t" + (why == null ? "set" : "refused\t" + why));
+                if (why == null)
+                {
+                    db = engine.OpenDatabase(path, true, false, ";pwd=" + tooLong);
+                    db.NewPassword(tooLong, "");
+                    db.Close();
+                }
+            }
             db = engine.OpenDatabase(path, true, false);
             db.NewPassword("", spec.Password);
             db.Close();
+            lines.Add(acp + "\tnewpassword\t" + spec.Password + "\t" + Encoding.Default.GetByteCount(spec.Password) + "\tset");
+            File.AppendAllLines(tsv, lines, new UTF8Encoding(false));
         }
     }
 
@@ -290,7 +360,7 @@ static class Fixture
         string index = null;
         foreach (dynamic ix in db.TableDefs[table].Indexes) if (!(bool)ix.Primary) index = (string)ix.Name;
         seek.Index = index;
-        foreach (string asked in spec.Values.SelectMany(v => new[] { v, v.ToUpperInvariant(), v.ToLowerInvariant() }).Distinct())
+        foreach (string asked in spec.Values.SelectMany(v => new[] { v, v.ToUpperInvariant(), v.ToLowerInvariant() }).Concat(spec.AlsoSought).Distinct())
         {
             seek.Seek("=", asked);
             Line("seek", asked, (bool)seek.NoMatch ? "-" : ((int)seek.Fields["Id"].Value).ToString());
@@ -331,6 +401,7 @@ $manifest = @'
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('access97-code-page-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $work | Out-Null
+$failed = @()
 try {
     # Each fixture, and the locale whose code page it is made with.
     $locales = [ordered]@{
@@ -339,7 +410,7 @@ try {
         'cp1254' = 'tr-TR'; 'cp1255' = 'he-IL'; 'cp1256' = 'ar-SA'; 'cp1257' = 'lt-LT'; 'cp1258' = 'vi-VN'
         'cp932-password' = 'ja-JP'
     }
-    if (-not $Fixture) { $Fixture = @($locales.Keys) }
+    foreach ($name in $Fixture) { if (-not $locales.Contains($name)) { throw "No fixture is named $name." } }
 
     # The program, built once for each code page: Legacy is the machine's own (1252 where this was measured).
     $exe = @{}
@@ -354,31 +425,41 @@ try {
         $exe[$locale] = Join-Path $dir 'out\Fixture.exe'
     }
 
+    # Each fixture is made and read in the scratch folder, and copied out only when every step succeeded: a failure
+    # leaves the files in -OutDir as they were.
     foreach ($name in $Fixture) {
         $locale = $locales[$name]
-        $mdb = Join-Path $OutDir "access97-$name.mdb"
-        $tsv = Join-Path $OutDir "access97-$name.tsv"
-        & $exe[$locale] make $name $mdb $EngineProgId
+        $engine = if ($EngineProgId) { $EngineProgId } elseif ($committed.Contains($name)) { $committed[$name] } else { 'DAO.DBEngine.120' }
+        $codePage = $name -replace '^cp(\d+).*', '$1'
+        $mdb = Join-Path $work "access97-$name.mdb"
+        $tsv = Join-Path $work "access97-$name.tsv"
+        $header = "# What $engine (32-bit) reads of access97-$name.mdb, made with code page $codePage by tools/access97-code-page-fixture.ps1, with each code page it was read with first on each line. \N is a null."
+        [IO.File]::WriteAllText($tsv, $header + "`n", (New-Object Text.UTF8Encoding $false))
+        & $exe[$locale] make $name $mdb $engine $tsv
         if ($LASTEXITCODE -ne 0) {
-            # DAO 3.6 makes no file in some code pages ("Not a valid password"); the others are still made.
-            Write-Warning "$name was not made with code page $($name -replace '^cp(\d+).*', '$1')."
-            Remove-Item $mdb -ErrorAction SilentlyContinue
+            Write-Warning "$name was not made with $engine in code page $codePage."
+            $failed += "$name (made)"
             continue
         }
-
-        $header = "# What $EngineProgId (32-bit) reads of $([IO.Path]::GetFileName($mdb)), made with code page $($name -replace '^cp(\d+).*', '$1') by tools/access97-code-page-fixture.ps1, with each code page it was read with first on each line. \N is a null."
-        [IO.File]::WriteAllText($tsv, $header + "`n", (New-Object Text.UTF8Encoding $false))
+        $read = $true
         foreach ($reader in $locale, 'Legacy') {
             $copy = Join-Path $work "$name-$reader.mdb"
             Copy-Item $mdb $copy
-            & $exe[$reader] read $name $copy $EngineProgId $tsv
-            if ($LASTEXITCODE -ne 0) { Write-Warning "$name was not read with $reader." }
+            & $exe[$reader] read $name $copy $engine $tsv
+            if ($LASTEXITCODE -ne 0) { Write-Warning "$name was not read with $engine in the code page of $reader."; $read = $false }
         }
+        if (-not $read) { $failed += "$name (read)"; continue }
         # File.AppendAllLines ends lines with CRLF; the repository's text files are LF.
         [IO.File]::WriteAllText($tsv, [IO.File]::ReadAllText($tsv).Replace("`r`n", "`n"), (New-Object Text.UTF8Encoding $false))
-        "$name -> $mdb"
+        Copy-Item $mdb (Join-Path $OutDir "access97-$name.mdb") -Force
+        Copy-Item $tsv (Join-Path $OutDir "access97-$name.tsv") -Force
+        "$name -> $(Join-Path $OutDir "access97-$name.mdb") ($engine)"
     }
 }
 finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
+if ($failed) {
+    Write-Error "Not made: $($failed -join ', ')." -ErrorAction Continue
+    exit 1
 }
