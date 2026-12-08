@@ -600,20 +600,237 @@ jobs:
           path: ${{ runner.temp }}/crash-dumps/*.dmp
           if-no-files-found: ignore
 
+  # The referee for Large Number and Date/Time Extended columns (#155). The
+  # 2016 redistributable makes neither and does not open a file that has one,
+  # so the tests that need one skip in access-tests. Here Microsoft 365's
+  # Access Runtime - free, its ACE that of Access on the Current Channel - is
+  # installed instead, by the Office Deployment Tool with no window (about two
+  # minutes, measured in run 47590682080), and the classes whose tests need
+  # those columns run against it: those whose files call SkipUnlessAceHas or
+  # AceHas, or read NewTypesRequired (the Test step). JACKCESS_NEW_TYPES_REQUIRED
+  # makes an ACE without them a failure here rather than a skip or a column
+  # left out. The Runtime is a Click-to-Run install, which cannot sit
+  # beside the redistributable's, so it has a runner of its own.
+  #
+  # Its build is pinned (RUNTIME_BUILD), so that a referee does not change
+  # under a run: 16.0.20625.20174, the Current Channel's on 2026-12-06, whose
+  # ACEOLEDB.DLL is 16.0.20625.20044 (run 47594026745). A later build is taken
+  # by changing it here, in a pull request of its own; 16.0.20729.20014 kills a
+  # test process as it exits (#172). Should Microsoft withdraw the pinned
+  # build, the Deployment Tool fails (exit code 400 was seen for a build it
+  # does not have) and the job fails saying the pin needs moving.
+  #
+  # The job takes some eight minutes with the samples, longer than a pull
+  # request's other jobs, so it runs on a push to main, in the nightly run and
+  # a run by hand - with the full sweeps there, as access-tests does - and on a
+  # pull request only with the ci:access-runtime label, which one that changes
+  # these tests or this job should carry. The label is read from the event
+  # that starts the run, as ci:access-x86 is: adding it starts no run, so label
+  # the pull request, then push, or close and reopen it. (A labeled trigger
+  # would start a whole run for every label put on any pull request.) The gate
+  # job takes it skipped; run, it must pass. So a pinned build Microsoft
+  # withdraws turns main red, at its next push and every night, until the pin
+  # is moved.
+  #
+  # A piece's number in Invoke-AccessTests.ps1 is the redistributable's, and
+  # the Runtime takes far longer over some (AccdbFormatsInAccessTests: 303 s of
+  # samples, against 17): -MinimumLimit 1200 ends a process as hung after 20
+  # minutes rather than 10. Three attempts of a piece that hangs are an hour;
+  # with the install and the full sweeps, the job's limit is 90 minutes.
+  access-runtime:
+    name: test (Access, Microsoft 365 Access Runtime)
+    needs: access-build
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:access-runtime')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      JACKCESS_ACCESS_REQUIRED: '1'
+      JACKCESS_NEW_TYPES_REQUIRED: '1'
+      RUNTIME_BUILD: '16.0.20625.20174'
+    steps:
+      # The Office Deployment Tool's setup.exe, tried up to four times and run
+      # only when it is signed by Microsoft, as the redistributable's installer
+      # is in access-tests. Started first, in a process of its own, and waited
+      # for before the tests.
+      - name: Install Microsoft 365 Access Runtime (x64), in the background
+        shell: pwsh
+        run: |
+          $script = Join-Path $env:RUNNER_TEMP 'install-runtime.ps1'
+          Set-Content -LiteralPath $script -Value @'
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:RUNNER_TEMP 'runtime-install.log'
+          try {
+            $odt = Join-Path $env:RUNNER_TEMP 'odt'
+            New-Item -ItemType Directory -Force $odt | Out-Null
+            $setup = Join-Path $odt 'setup.exe'
+            $attempts = 4
+            for ($attempt = 1; ; $attempt++) {
+              try {
+                Remove-Item -LiteralPath $setup -ErrorAction SilentlyContinue
+                Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile $setup -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 60
+                $signature = Get-AuthenticodeSignature -LiteralPath $setup
+                if ($signature.Status -ne 'Valid') { throw "the file's signature is $($signature.Status): $($signature.StatusMessage)" }
+                if ($signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') { throw "the file is signed by $($signature.SignerCertificate.Subject)" }
+                "Downloaded the Office Deployment Tool $((Get-Item -LiteralPath $setup).VersionInfo.FileVersion), signed by Microsoft, at attempt $attempt." | Add-Content -LiteralPath $log
+                break
+              } catch {
+                $why = "attempt $attempt of ${attempts}: $($_.Exception.Message.TrimEnd('.'))"
+                if ($attempt -ge $attempts) {
+                  "The download failed, $why. Nothing was installed." | Add-Content -LiteralPath $log
+                  Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'runtime-download.failed') -Value $why
+                  return
+                }
+                "The download failed, $why. Trying again in 15 s." | Add-Content -LiteralPath $log
+                Start-Sleep -Seconds 15
+              }
+            }
+            $config = Join-Path $odt 'config.xml'
+            Set-Content -LiteralPath $config -Value @"
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="Current" Version="$env:RUNTIME_BUILD">
+              <Product ID="AccessRuntimeRetail">
+                <Language ID="en-us" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          "@
+            $installer = Start-Process -FilePath $setup -ArgumentList '/configure', $config -WorkingDirectory $odt -Wait -PassThru
+            "The Office Deployment Tool ended with exit code $($installer.ExitCode)." | Add-Content -LiteralPath $log
+            Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'runtime-install.exit') -Value $installer.ExitCode
+          } catch {
+            "The installation failed: $_" | Add-Content -LiteralPath $log
+          } finally {
+            New-Item -ItemType File -Force (Join-Path $env:RUNNER_TEMP 'runtime-install.done') | Out-Null
+          }
+          '@
+          $process = Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-File', $script -WindowStyle Hidden -PassThru
+          "RUNTIME_INSTALL_PID=$($process.Id)" >> $env:GITHUB_ENV
+          "Started the installer's process, $($process.Id)."
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the tests
+        uses: actions/download-artifact@v8
+        with:
+          name: access-tests
+          path: tests/JackcessDotNet.AccessTests/bin/Release/net48
+
+      - name: Keep a dump of any process that crashes
+        shell: pwsh
+        run: |
+          $dumps = Join-Path $env:RUNNER_TEMP 'crash-dumps'
+          New-Item -ItemType Directory -Force $dumps | Out-Null
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name DumpFolder -Value $dumps -Type ExpandString
+          Set-ItemProperty -Path $key -Name DumpType -Value 1 -Type DWord
+          Set-ItemProperty -Path $key -Name DumpCount -Value 6 -Type DWord
+
+      # The install started above finished, and ACE answers in a 64-bit
+      # process and makes both columns: an ACE that does not fails here,
+      # before the tests, saying so.
+      - name: Microsoft 365 Access Runtime installed
+        shell: pwsh
+        run: |
+          $done = Join-Path $env:RUNNER_TEMP 'runtime-install.done'
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          while (-not (Test-Path -LiteralPath $done) -and (Get-Process -Id $env:RUNTIME_INSTALL_PID -ErrorAction SilentlyContinue)) {
+            if ($clock.Elapsed.TotalMinutes -gt 15) { throw 'The Access Runtime has not installed in fifteen minutes.' }
+            Start-Sleep -Milliseconds 500
+          }
+          if (-not (Test-Path -LiteralPath $done)) {
+            '::warning::The installer process ended without finishing; installing now.'
+            & pwsh -NoProfile -NonInteractive -File (Join-Path $env:RUNNER_TEMP 'install-runtime.ps1')
+          }
+          Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'runtime-install.log')
+          "Waited $([math]::Round($clock.Elapsed.TotalSeconds)) s for it."
+          $failed = Join-Path $env:RUNNER_TEMP 'runtime-download.failed'
+          if (Test-Path -LiteralPath $failed) {
+            throw "The download of the Office Deployment Tool failed, $((Get-Content -LiteralPath $failed -Raw).Trim()). Nothing was installed; running the job again may get it."
+          }
+          $exitFile = Join-Path $env:RUNNER_TEMP 'runtime-install.exit'
+          $exit = if (Test-Path -LiteralPath $exitFile) { (Get-Content -LiteralPath $exitFile -Raw).Trim() } else { 'none: the installer did not run to its end' }
+          if ($exit -ne '0') {
+            throw "The Office Deployment Tool ended with exit code $exit installing the Access Runtime's pinned build, $env:RUNTIME_BUILD. Microsoft may have withdrawn that build: the pin (RUNTIME_BUILD in .github/workflows/ci.yml) needs moving to one the Current Channel has."
+          }
+          $installed = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration').VersionToReport
+          if ($installed -ne $env:RUNTIME_BUILD) { throw "The Access Runtime installed is $installed, where the pin is $env:RUNTIME_BUILD." }
+          "Microsoft 365 Access Runtime: $installed, the pinned build."
+          $clsid = (Get-ItemProperty 'Registry::HKEY_CLASSES_ROOT\Microsoft.ACE.OLEDB.12.0\CLSID').'(default)'
+          $dll = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\CLSID\$clsid\InprocServer32").'(default)'
+          "Microsoft.ACE.OLEDB.12.0: $dll, $((Get-Item -LiteralPath $dll).VersionInfo.FileVersion)"
+          $probe = Join-Path $env:RUNNER_TEMP 'probe.accdb'
+          $dbe = New-Object -ComObject DAO.DBEngine.120
+          $db = $dbe.CreateDatabase($probe, ';LANGID=0x0409;CP=1252;COUNTRY=0', 256)
+          try { foreach ($type in 'BIGINT', 'DATETIME2') { $db.Execute("CREATE TABLE T$type (V $type)", 128); "DAO $($dbe.Version) made a $type column." } }
+          finally { $db.Close() }
+
+      # The classes to run, found afresh in each run so that a new one is not
+      # missed: every .cs file under tests/JackcessDotNet.AccessTests, at any
+      # depth, whose text asks whether ACE has the new types - SkipUnlessAceHas,
+      # AceHas - or whether they are required (NewTypesRequired: a test that
+      # passes over a file no reader here opens, as CorpusInAccessTests does
+      # with the Access-made files that have them), and the test classes (named
+      # *InAccessTests) it declares. Support/AccessReferee.cs, which defines
+      # them, declares none. CorpusInAccessTests must be among them: it is the
+      # only referee of the Access-made files with the new types.
+      - name: Test
+        shell: pwsh
+        run: |
+          $classes = @(Get-ChildItem tests/JackcessDotNet.AccessTests -Filter '*.cs' -Recurse |
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } |
+            ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw } |
+            Where-Object { $_ -match '\b(SkipUnlessAceHas|AceHas)\(|\bNewTypesRequired\b' } |
+            ForEach-Object { [regex]::Matches($_, '\bclass\s+(\w+InAccessTests)\b') | ForEach-Object { $_.Groups[1].Value } } |
+            Sort-Object -Unique)
+          if ($classes -notcontains 'CorpusInAccessTests') { throw "CorpusInAccessTests is not among the classes found ($($classes -join ', ')): the files Access made with the new types would go unrefereed." }
+          ./scripts/Invoke-AccessTests.ps1 -OnlyClasses $classes -Parallel 2 -MinimumLimit 1200 -TrxName 'access-tests-runtime.trx'
+          exit $LASTEXITCODE
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-access-runtime
+          path: |
+            TestResults/*.trx
+            TestResults/*.xml
+          if-no-files-found: warn
+
+      - name: Upload crash dumps
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crash-dumps-access-runtime
+          path: ${{ runner.temp }}/crash-dumps/*.dmp
+          if-no-files-found: ignore
+
   # One check with the name this workflow's only job had, for anything that
   # waits on "test": it passes when the build, every framework, Linux, macOS and
   # the Access referee tests did.
   test:
     name: test
     if: always()
-    needs: [build, frameworks, linux, macos, access-build, access-tests]
+    needs: [build, frameworks, linux, macos, access-build, access-tests, access-runtime]
     runs-on: ubuntu-latest
     steps:
+      # Every job in needs, read from needs itself, so that one added there is
+      # checked too: each must have succeeded, but for access-runtime, which runs
+      # only where its comment says and passes here skipped; run, it must pass.
       - name: The build, every framework, Linux, macOS and the Access referee tests passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "Results: $RESULTS"
-          for result in $RESULTS; do
-            if [ "$result" != "success" ]; then exit 1; fi
-          done
+          set -euo pipefail
+          if ! jq -e 'type == "object" and length > 0' >/dev/null 2>&1 <<<"$NEEDS"; then
+            echo "No job's result was given, or not as an object: '$NEEDS'"; exit 1
+          fi
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          count=$(jq 'length' <<<"$NEEDS")
+          failed=$(jq -r 'to_entries[] | select(.value.result != "success" and (.key != "access-runtime" or .value.result != "skipped")) | .key' <<<"$NEEDS")
+          if [ -n "$failed" ]; then echo "Not passed: $failed"; exit 1; fi
+          echo "All $count passed."

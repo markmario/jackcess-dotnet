@@ -387,19 +387,43 @@ namespace JackcessDotNet.AccessTests.Support
         /// open a file that has one. Whether it has the type is asked of ACE itself, by having it make such a
         /// column in a database of its own, and not taken from what it says of the file under test: "requires a
         /// newer version" or "unrecognized database format" of a file the engine wrote, from an ACE that makes the
-        /// column, is the engine's fault and fails the test.
+        /// column, is the engine's fault and fails the test. Where <see cref="NewTypesRequiredVariable"/> is 1 - CI's
+        /// job with Microsoft 365's Access Runtime sets it - an ACE without the type fails the test instead.
         /// </summary>
         public static void SkipUnlessAceHas(string sqlType)
         {
             var why = WhyAceLacksType(sqlType);
-            if (why != null)
-                Assert.Skip("ACE on this machine makes no " + sqlType + " column, so there is no referee here for a file that has one: " + why);
+            if (why == null) return;
+            var message = "ACE on this machine makes no " + sqlType + " column, so there is no referee here for a file that has one: " + why;
+            if (NewTypesRequired) throw new InvalidOperationException(NewTypesRequiredVariable + "=1, and " + message);
+            Assert.Skip(message);
         }
 
-        /// <summary>Whether ACE on this machine makes a column of <paramref name="sqlType"/>, asked as <see cref="SkipUnlessAceHas"/> asks it.</summary>
+        /// <summary>
+        /// The environment variable that makes an ACE without Large Number or Date/Time Extended a failure rather than
+        /// a test passed over or a part of one left out: <see cref="SkipUnlessAceHas"/> and <see cref="AceHas"/> throw,
+        /// and so does a test that passes over a file because no reader here opens it (CorpusInAccessTests).
+        /// </summary>
+        public const string NewTypesRequiredVariable = "JACKCESS_NEW_TYPES_REQUIRED";
+
+        /// <summary>Whether <see cref="NewTypesRequiredVariable"/> is 1 - CI's job with Microsoft 365's Access Runtime sets it.</summary>
+        public static bool NewTypesRequired
+        {
+            get { return Environment.GetEnvironmentVariable(NewTypesRequiredVariable) == "1"; }
+        }
+
+        /// <summary>
+        /// Whether ACE on this machine makes a column of <paramref name="sqlType"/>, asked as <see cref="SkipUnlessAceHas"/>
+        /// asks it. Where <see cref="NewTypesRequired"/>, an ACE without it throws rather than answer no, so that a test
+        /// does not leave out quietly what it would referee with one.
+        /// </summary>
         public static bool AceHas(string sqlType)
         {
-            return WhyAceLacksType(sqlType) == null;
+            var why = WhyAceLacksType(sqlType);
+            if (why == null) return true;
+            if (NewTypesRequired)
+                throw new InvalidOperationException(NewTypesRequiredVariable + "=1, and ACE on this machine makes no " + sqlType + " column: " + why);
+            return false;
         }
 
         private static string WhyAceLacksType(string sqlType)
