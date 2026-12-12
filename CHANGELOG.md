@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.0]
+
 ### Fixed
 
 - **On macOS, a file in use is refused with `DatabaseInUseException`** (#133), as on Windows and Linux. There .NET
