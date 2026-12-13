@@ -33,7 +33,7 @@
 
   <ItemGroup>
     <!-- xUnit.net v3 on Microsoft Testing Platform: global.json tells `dotnet test` to use it. -->
-    <PackageReference Include="xunit.v3" Version="4.0.3" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
     <ProjectReference Include="..\..\src\JackcessDotNet\JackcessDotNet.csproj" />
   </ItemGroup>
 
