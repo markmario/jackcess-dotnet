@@ -1,0 +1,32 @@
+# Monthly update pull requests for the build and test packages and for the workflows' actions.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      build-and-test-packages:
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # What Jackcess.Net depends on. Each version is the lowest an application that uses the package may have, so
+      # raising one is a decision for a release, not a routine bump.
+      - dependency-name: System.ComponentModel.Annotations
+      - dependency-name: System.Text.Encoding.CodePages
+      - dependency-name: System.Memory
+      - dependency-name: Microsoft.Bcl.HashCode
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
